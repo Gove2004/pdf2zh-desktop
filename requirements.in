@@ -2,7 +2,8 @@
 # 锁定到具体版本的结果见 requirements.txt，安装脚本是 scripts/build_env.ps1。
 # 新增依赖：先加到这里，再用有 pip 的 Python 重新生成 requirements.txt（见 scripts/build_env.ps1 头部说明）。
 
-# 界面：本地 HTTP 服务（标准库）+ 浏览器页面，无需 GUI 框架
+# 界面
+PyQt5
 
 # PDF 解析与生成
 PyMuPDF

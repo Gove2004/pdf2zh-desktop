@@ -1,18 +1,18 @@
 # pdf2zh Desktop (Windows)
 
-A portable local app that translates PDF papers into Chinese (or other languages). It bundles an embedded Python 3.12 runtime with a locally modified copy of the [PDFMathTranslate](https://github.com/Byaidu/PDFMathTranslate) library (`core/site-packages/pdf2zh`); the UI is a local HTTP server plus a browser page (Python stdlib `http.server`, no PyQt or other GUI framework).
+A portable Windows desktop app that translates PDF papers into Chinese (or other languages). It bundles an embedded Python 3.12 runtime with a locally modified copy of the [PDFMathTranslate](https://github.com/Byaidu/PDFMathTranslate) library (`core/site-packages/pdf2zh`) and a PyQt5 interface rewritten for this package.
 
-Version: **2.3.46** (single source of truth: `ui/version.py`).
+Version: **2.3.47** (single source of truth: `ui/version.py`).
 
 ## Interface
 
-Launching opens a local page in the default browser (bound to `127.0.0.1` only, port starting at 8765). There is a single **Translate** page: parameter panel on the left (light / night toggle and Exit at the bottom), PDF preview on the right.
+The window is the single **Translate** page: parameter panel on the left (with a light / night theme toggle at its bottom), PDF preview on the right.
 
-- Files: pick files / pick a folder / clear, or drop PDFs onto the page; files are uploaded to `pdf2zh_files/uploads/` and removed by Clear.
+- Files: pick files / pick a folder / clear, or drop PDFs onto the window.
 - Services: only `Bing`, `Google` and `AI`. `AI` is an OpenAI-compatible endpoint: enter API base URL, key and model right below the selector (no pop-up dialogs, no presets) and they are saved automatically.
 - Languages, page range (all / first page / first 5 pages / custom), output format (translated only / alternating bilingual / side-by-side / all).
 - Advanced (collapsed by default): open when done, thread count, skip font subsetting, ignore cache, chunked translation, scanned PDF mode, OCR, translate tables, translate figure captions, formula font regex, custom prompt, glossary (editable inline, import/export).
-- Preview: pages rendered on the server with PyMuPDF and lazy-loaded in the browser; paging, zoom, fit width, thumbnails and full screen.
+- Preview: on-demand page rendering with paging, zoom, fit width, thumbnails and full screen.
 
 No keyboard shortcuts, no AI Q&A page and no settings page.
 
@@ -39,27 +39,28 @@ User settings live in `%USERPROFILE%\pdf2zh_gui_config.json` (API keys are store
 ## Layout
 
 ```
-pdf2zh-desktop/
+pdf2zh-desktop-win/
 ├─ pdf2zh.exe                             lightweight launcher exe (runs _launcher.py via core\runtime\pythonw.exe)
 ├─ pdf2zh.vbs / pdf2zh.bat                launchers (no console window)
-├─ _launcher.py                           sets DLL search paths, imports ui.app
-├─ ui/
-│  ├─ app.py                              entry: start local server, open browser, single-instance forward
-│  ├─ server.py                           HTTP server + API (config, upload, rendering, jobs, download/open)
-│  ├─ web/                                index.html + style.css + app.js (light / night theme)
+├─ _launcher.py                           sets DLL/Qt plugin paths, imports ui.app
+├─ ui/                                    all UI code
+│  ├─ app.py                              QApplication, single instance, window placement
+│  ├─ main_window.py                      hosts the translate page (parameter panel + PDF preview)
+│  ├─ theme.py                            light / night palettes + QSS
 │  ├─ config.py                           user config I/O
 │  ├─ version.py                          version single source
-│  └─ translate_worker.py                 the one translation pipeline
+│  ├─ translate_worker.py                 the one translation pipeline
+│  └─ pages/                              preview (PDF viewer) / translate_page (translate page)
 ├─ core/runtime/                          embedded Python 3.12 (x64)
 ├─ core/site-packages/                    pinned dependencies + locally modified pdf2zh
 ├─ assets/                                icons, layout model doclayout_yolo.onnx, font
 ├─ config/app.json                        generated at build time
 ├─ scripts/                               build_env.ps1, gen_app_json.py, build_launcher_exe.ps1 + win_launcher.py, build_macos.sh
-├─ requirements.in / requirements.txt     top-level deps / pinned lock (macOS uses requirements-macos.txt)
+├─ requirements.in / requirements.txt     top-level deps / pinned lock
 ├─ pdf2zh.spec                            PyInstaller spec for macOS
 ├─ diagnostic.bat                         generates a system diagnostic report
 ├─ install.bat / uninstall.bat            install (VC++ runtime + shortcut) / uninstall
-└─ pdf2zh_files/ logs/ cache/             created at runtime: output & uploaded files, startup logs, translation cache
+└─ pdf2zh_files/ logs/ cache/             created at runtime: output, startup logs, translation cache
 ```
 
 ## Building from source
@@ -80,7 +81,5 @@ It installs the pinned requirements into `core\site-packages` and regenerates `c
 ## Troubleshooting
 
 - Nothing happens on launch / crash: read the newest `logs/startup_*.log`, or run `diagnostic.bat`.
-- Browser did not open: visit `http://127.0.0.1:8765/` manually (the port increments up to 8794 if busy; see the startup log).
-- Quit the app: click Exit at the bottom of the left panel; closing the browser tab leaves the local server running.
 - Layout model failed to load: install `VC_redist.x64.exe` (or run `install.bat`), restart, and make sure `assets/doclayout_yolo.onnx` exists.
 - Interrupted translation: just start it again; finished pages come from `cache/`.
