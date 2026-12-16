@@ -1,20 +1,20 @@
 # pdf2zh 桌面版
 
-把 PDF 论文翻译成中文（或其他语言）的 Windows 桌面工具。基于 [PDFMathTranslate](https://github.com/Byaidu/PDFMathTranslate) 的翻译库（`core/site-packages/pdf2zh`，带本地修改），界面用 PyQt5 重新写过。
+把 PDF 论文翻译成中文（或其他语言）的本地工具。基于 [PDFMathTranslate](https://github.com/Byaidu/PDFMathTranslate) 的翻译库（`core/site-packages/pdf2zh`，带本地修改），界面是本地 HTTP 服务 + 浏览器页面（Python 标准库 `http.server`，不依赖 PyQt 等 GUI 框架）。
 
-当前版本：**2.3.43**（版本号唯一来源是 `ui/version.py`）。
+当前版本：**2.3.44**（版本号唯一来源是 `ui/version.py`）。
 
 ## 界面
 
 ![界面](assets/icon.png)
 
-界面只有**翻译**页：左栏参数面板（底部有「夜晚 / 白天」主题切换），右栏 PDF 预览。
+启动后会在系统默认浏览器里打开本地页面（只监听 `127.0.0.1`，端口从 8765 起自动选择）。页面只有**翻译**一页：左栏参数面板（底部有「夜晚 / 白天」主题切换和「退出」），右栏 PDF 预览。
 
-- 文件：选文件 / 选文件夹 / 清空，也可以直接把 PDF 拖进窗口。
+- 文件：选文件 / 选文件夹 / 清空，也可以直接把 PDF 拖进页面；文件会上传到本地服务的 `pdf2zh_files/uploads/`，点「清空」时一并删除。
 - 翻译服务：只有 `Bing`、`Google`、`AI` 三个。`AI` 就是 OpenAI 兼容接口，选它之后在下方直接填 API 地址 / API 密钥 / 模型，填完自动保存，没有独立弹窗，也没有预设。
 - 语言、页面、输出：源语言、目标语言、翻译页范围（全部 / 仅首页 / 前 5 页 / 自定义）、输出格式（仅翻译版 / 双语交替 / 双语并排 / 全部格式）。
 - 高级选项（默认收起）：翻译完自动打开、线程数、跳过字体子集化、忽略缓存、分块翻译、扫描版 PDF、OCR 识别、翻译表格、翻译图注、公式字体正则、自定义提示词、术语库（提示词和术语库都直接内嵌编辑，支持导入/导出）。
-- 预览：自写预览器，按需渲染页面，支持翻页、缩放、适应宽度、缩略图、全屏。
+- 预览：服务端用 PyMuPDF 渲染页面，浏览器懒加载显示；支持翻页、缩放、适应宽度、缩略图、全屏。
 
 界面没有任何快捷键，没有 AI 问答页和设置页。
 
@@ -41,29 +41,28 @@
 ## 目录结构
 
 ```
-pdf2zh-desktop-win/
+pdf2zh-desktop/
 ├─ pdf2zh.exe                             轻量启动器 exe（用 core\runtime\pythonw.exe 启动 _launcher.py）
 ├─ pdf2zh.vbs / pdf2zh.bat                启动入口（无控制台窗口）
-├─ _launcher.py                           启动器：设置 DLL 搜索路径与 Qt 插件路径，导入 ui.app
-├─ ui/                                    界面全部代码
-│  ├─ app.py                              QApplication、单实例、窗口居中
-│  ├─ main_window.py                      主窗口：直接承载翻译页（左参数面板 + 右 PDF 预览）
-│  ├─ theme.py                            浅色 / 夜晚主题（调色板 + QSS）
+├─ _launcher.py                           启动器：设置 DLL 搜索路径，导入 ui.app
+├─ ui/
+│  ├─ app.py                              入口：启动本地服务、打开浏览器、单实例转发
+│  ├─ server.py                           HTTP 服务 + API（配置、上传、渲染、翻译任务、下载/打开输出）
+│  ├─ web/                                index.html + style.css + app.js（浅色 / 夜晚主题）
 │  ├─ config.py                           用户配置读写（pdf2zh_gui_config.json）
 │  ├─ version.py                          版本号唯一来源
-│  ├─ translate_worker.py                 唯一的翻译流水线（模型加载、翻译、排版、裁剪输出）
-│  └─ pages/                              preview（PDF 预览）/ translate_page（翻译页）
+│  └─ translate_worker.py                 唯一的翻译流水线（模型加载、翻译、排版、裁剪输出）
 ├─ core/runtime/                          嵌入式 Python 3.12（64 位）
 ├─ core/site-packages/                    锁定版本的依赖 + 带本地修改的 pdf2zh 库
 ├─ assets/                                图标、版面模型 doclayout_yolo.onnx、字体
 ├─ config/app.json                        构建时生成（版本信息）
 ├─ scripts/                               build_env.ps1（装依赖 + 生成 app.json）、gen_app_json.py、
 │                                         build_launcher_exe.ps1 + win_launcher.py（构建 pdf2zh.exe）、build_macos.sh（macOS 打 DMG）
-├─ requirements.in / requirements.txt     顶层依赖 / 锁定版本
+├─ requirements.in / requirements.txt     顶层依赖 / 锁定版本（macOS 用 requirements-macos.txt）
 ├─ pdf2zh.spec                            macOS 的 PyInstaller 打包配置
 ├─ diagnostic.bat                         系统诊断（生成报告）
 ├─ install.bat / uninstall.bat            安装（VC++ 运行库 + 快捷方式）/ 卸载
-└─ pdf2zh_files/ logs/ cache/             运行时生成：输出、启动日志、翻译缓存
+└─ pdf2zh_files/ logs/ cache/             运行时生成：输出与上传临时文件、启动日志、翻译缓存
 ```
 
 ## 开发与构建
@@ -90,5 +89,7 @@ pwsh -File scripts\build_launcher_exe.ps1 -PythonExe "D:\python\python\python.ex
 ## 常见问题
 
 - **双击没反应 / 闪退**：看 `logs/startup_*.log` 最新一份；或双击 `diagnostic.bat` 生成诊断报告。
+- **浏览器没有自动打开**：手动访问 `http://127.0.0.1:8765/`（端口被占用时依次顺延到 8794，可看 `logs/startup_*.log`）。
+- **退出程序**：点左栏底部「退出」（关闭本地服务）；只关浏览器标签页不会停掉后台服务。
 - **提示版面模型加载失败**：安装 `VC_redist.x64.exe`（或运行 `install.bat`）后重启；确认 `assets/doclayout_yolo.onnx` 存在。
 - **翻译中断**：重新点「开始翻译」即可，已翻译部分走 `cache/` 不会重复计费。

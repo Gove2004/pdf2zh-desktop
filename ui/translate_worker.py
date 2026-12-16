@@ -1,18 +1,19 @@
 # -*- coding: utf-8 -*-
 """翻译流水线 —— 全项目唯一一份。
 
-界面层（ui/pages/translate_page.py）只负责收集参数，具体流程都在这里：
+界面层（ui/server.py，本地浏览器界面）只负责收集参数，具体流程都在这里：
 
     源文件修复/复制 → 版面模型(worker 线程内按需加载) → 网络策略
     → 自动术语提取 → [OCR 扫描件管线 | 普通流水线(可分块)]
     → 目录页排版还原 → 并排版 → 页码范围裁剪 → 按输出模式清理多余格式
 
 对外提供：
-    TranslateWorker       单文件翻译线程
-    BatchTranslateWorker  批量翻译线程（同线程顺序跑，模型只加载一次）
+    translate_one         翻译单个文件（emit(percent, desc) / cancelled() 回调）
     get_translator_class  按类名取翻译器
     parse_page_range      解析 "1-5, 8" 这样的页码范围
     OUTPUT_MODES          可选输出格式
+
+本模块不依赖任何界面框架，翻译在普通后台线程里跑（线程栈与调度由 server 负责）。
 """
 import asyncio
 import logging
@@ -23,10 +24,9 @@ import traceback
 from pathlib import Path
 
 import fitz  # PyMuPDF
-from PyQt5.QtCore import QThread, pyqtSignal
 
 # 工作线程栈大小：翻译大文档时 PDF 解析递归较深，子线程默认栈（约 1MB）余量不足。
-# 栈是虚拟地址预留，不实际占用物理内存。
+# 栈是虚拟地址预留，不实际占用物理内存。server 启动翻译线程前用它设置 threading.stack_size。
 WORKER_STACK_SIZE = 64 * 1024 * 1024
 
 # 产出目录（相对启动器设置的当前目录，即安装目录）
@@ -365,11 +365,10 @@ def translate_one(params: dict, emit, cancelled) -> dict:
     return {"mono": mono_out, "dual": dual_out, "side_by_side": sbs_path}
 
 
-def _raise_for_net(worker, e):
+def raise_for_net(e):
     """把异常翻译成用户能看懂的错误信息。"""
     if isinstance(e, (asyncio.CancelledError, KeyboardInterrupt)):
-        ns = getattr(worker, "_net_state", None)
-        return ns.abort_reason if (ns is not None and getattr(ns, "aborted", False)) else "已取消"
+        return "已取消"
     if isinstance(e, LayoutModelError):
         return str(e)
     try:
@@ -378,73 +377,4 @@ def _raise_for_net(worker, e):
             return str(e)
     except Exception:
         pass
-    ns = getattr(worker, "_net_state", None)
-    if ns is not None and getattr(ns, "aborted", False):
-        return ns.abort_reason
     return f"{e}\n\n{traceback.format_exc()[-800:]}"
-
-
-class TranslateWorker(QThread):
-    """单文件翻译线程。"""
-
-    progress = pyqtSignal(int, str)     # 百分比, 描述
-    finished = pyqtSignal(dict)         # {"mono","dual","side_by_side"}
-    error = pyqtSignal(str)
-
-    def __init__(self, params: dict, parent=None):
-        super().__init__(parent)
-        self.setStackSize(WORKER_STACK_SIZE)
-        self.params = params
-        self.cancelled = False
-
-    def cancel(self):
-        self.cancelled = True
-
-    def run(self):
-        try:
-            out = translate_one(self.params, self.progress.emit, lambda: self.cancelled)
-            self.finished.emit(out)
-        except BaseException as e:  # noqa: BLE001 - 线程里必须兜住所有异常
-            if isinstance(e, SystemExit):
-                e = RuntimeError("模型加载进程异常退出")
-            self.error.emit(_raise_for_net(self, e))
-
-
-class BatchTranslateWorker(QThread):
-    """多文件顺序翻译线程。"""
-
-    started_file = pyqtSignal(int, int, str)   # 序号(1起), 总数, 文件名
-    progress = pyqtSignal(int, str)             # 当前文件百分比, 描述
-    file_finished = pyqtSignal(str, dict)       # 文件名, 结果
-    file_error = pyqtSignal(str, str)           # 文件名, 错误
-    batch_finished = pyqtSignal(int, int)       # 成功数, 失败数
-
-    def __init__(self, files: list, params: dict, parent=None):
-        super().__init__(parent)
-        self.setStackSize(WORKER_STACK_SIZE)
-        self.files = list(files)
-        self.params = dict(params)
-        self.cancelled = False
-
-    def cancel(self):
-        self.cancelled = True
-
-    def run(self):
-        ok = fail = 0
-        total = len(self.files)
-        for i, path in enumerate(self.files, 1):
-            if self.cancelled:
-                fail += 1
-                continue
-            name = os.path.basename(path)
-            self.started_file.emit(i, total, name)
-            p = dict(self.params)
-            p["file_path"] = path
-            try:
-                out = translate_one(p, self.progress.emit, lambda: self.cancelled)
-                ok += 1
-                self.file_finished.emit(name, out)
-            except BaseException as e:  # noqa: BLE001
-                fail += 1
-                self.file_error.emit(name, _raise_for_net(self, e))
-        self.batch_finished.emit(ok, fail)

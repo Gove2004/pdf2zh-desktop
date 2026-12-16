@@ -1,26 +1,21 @@
 # -*- coding: utf-8 -*-
-"""应用入口：构建 QApplication、处理 DPI 补偿与单实例，然后打开主窗口。"""
-import builtins
-import json
+"""应用入口：启动本地 HTTP 服务（127.0.0.1）并用系统默认浏览器打开界面。
+
+单实例：从 8765 起依次尝试绑定端口；若端口已被占用且是本程序的实例在监听，
+就把命令行里的 PDF 路径转发过去并打开浏览器标签，本进程退出。
+需要退出时点界面左栏底部「退出」，或在任务管理器结束 pythonw 进程。
+"""
 import os
 import sys
+import threading
+import webbrowser
 
+from ui.server import (
+    _probe_instance, ingest_paths, make_server, notify_existing,
+)
 
-def _setup_dpr_compensation(app):
-    """记录屏幕 DPR。Qt 自己会按 DPR 放大逻辑像素，界面字号/间距统一用逻辑像素，不再二次缩放。"""
-    screen = app.primaryScreen()
-    builtins._pdf2zh_dpr = screen.devicePixelRatio() if screen is not None else 1.0
-    builtins._pdf2zh_dpr_scale = 1.0
-
-
-def ensure_window_visible(window, app):
-    """把窗口放到主屏可用区域中央，大小不超过屏幕的 90%（兼容 DPI 缩放）。"""
-    screen = app.primaryScreen().availableGeometry()
-    sw, sh = screen.width(), screen.height()
-    w = max(min(int(sw * 0.9), 1400), min(860, sw - 40))
-    h = max(min(int(sh * 0.9), 900), min(560, sh - 40))
-    window.resize(w, h)
-    window.move(screen.x() + (sw - w) // 2, screen.y() + (sh - h) // 2)
+PORT_START = 8765
+PORT_END = 8795
 
 
 def _pdf_args(argv):
@@ -30,62 +25,40 @@ def _pdf_args(argv):
 
 def main(argv=None) -> int:
     argv = list(sys.argv if argv is None else argv)
+    files = _pdf_args(argv)
 
-    from PyQt5.QtCore import Qt, QTimer
-    from PyQt5.QtWidgets import QApplication
-    from PyQt5.QtNetwork import QLocalServer, QLocalSocket
-
-    QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
-    QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
-    app = QApplication(argv)
-    app.setStyle("Fusion")
-    _setup_dpr_compensation(app)
-
-    from ui.main_window import MainWindow
-
-    # ── 单实例：已有实例在跑时，把命令行里的 PDF 路径转发过去，本进程退出 ──
-    _key = "pdf2zh-desktop-singleton-lock"
-    sock = QLocalSocket()
-    sock.connectToServer(_key)
-    if sock.waitForConnected(300):
-        payload = json.dumps({"files": _pdf_args(argv)}).encode("utf-8")
+    srv = None
+    port = 0
+    for p in range(PORT_START, PORT_END):
         try:
-            sock.write(payload)
-            sock.waitForBytesWritten(800)
+            srv = make_server(p)
+            port = p
+            break
+        except OSError:
+            # 端口被占用：要是本程序的旧实例，就把文件转过去
+            if _probe_instance(p):
+                notify_existing(p, files, open_browser=True)
+                return 0
+            continue
+    if srv is None:
+        raise RuntimeError("找不到可用的本地端口")
+
+    if files:
+        try:
+            ingest_paths(files)
         except Exception:
             pass
-        sock.disconnectFromServer()
-        sock.close()
-        return 0
-    sock.close()
 
-    server = QLocalServer()
-    server.removeServer(_key)
-    server.listen(_key)
+    url = f"http://127.0.0.1:{port}/"
+    threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+    try:
+        srv.serve_forever(poll_interval=0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
+    return 0
 
-    window = MainWindow()
-    ensure_window_visible(window, app)
 
-    def on_new_connection():
-        conn = server.nextPendingConnection()
-        if conn is None:
-            return
-        conn.waitForReadyRead(600)
-        raw = conn.readAll().data().decode("utf-8", errors="ignore")
-        conn.close()
-        try:
-            files = json.loads(raw).get("files") or []
-        except Exception:
-            files = []
-        if files:
-            window.translate_page.add_files(files)
-
-    server.newConnection.connect(on_new_connection)
-
-    initial = _pdf_args(argv)
-    if initial:
-        QTimer.singleShot(300, lambda: window.translate_page.add_files(initial))
-    window.show()
-    window.raise_()
-    window.activateWindow()
-    return app.exec_()
+if __name__ == "__main__":
+    sys.exit(main())

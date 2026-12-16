@@ -23,9 +23,9 @@ echo 架构: %PROCESSOR_ARCHITECTURE%
 echo.
 echo [运行环境]
 if exist "%APP_DIR%core\runtime\python.exe" (echo Python 运行时: 正常) else (echo Python 运行时: 缺失 core\runtime\python.exe)
-if exist "%APP_DIR%core\site-packages\PyQt5" (echo PyQt5: 正常) else (echo PyQt5: 缺失)
+if exist "%APP_DIR%ui\server.py" (echo 本地服务 ui\server.py: 正常) else (echo 本地服务: 缺失)
 if exist "%APP_DIR%core\site-packages\pdf2zh" (echo pdf2zh 库: 正常) else (echo pdf2zh 库: 缺失)
-if exist "%APP_DIR%ui\app.py" (echo 界面 ui 包: 正常) else (echo 界面 ui 包: 缺失 ui\app.py)
+if exist "%APP_DIR%ui\web\index.html" (echo 界面页面: 正常) else (echo 界面页面: 缺失 ui\web\index.html)
 if exist "%APP_DIR%ui\translate_worker.py" (echo 翻译流水线: 正常) else (echo 翻译流水线: 缺失 ui\translate_worker.py)
 if exist "%APP_DIR%config\app.json" (echo 版本信息 config\app.json: 存在) else (echo 版本信息 config\app.json: 缺失)
 reg query "HKLM\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64" /v Major >nul 2>&1

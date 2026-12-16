@@ -40,10 +40,7 @@ a = Analysis(
     ] + datas,
     hiddenimports=[
         # 本项目
-        "ui", "ui.app", "ui.main_window", "ui.theme", "ui.config", "ui.version",
-        "ui.translate_worker", "ui.pages", "ui.pages.preview", "ui.pages.translate_page",
-        # 界面框架
-        "PyQt5", "PyQt5.QtWidgets", "PyQt5.QtCore", "PyQt5.QtGui", "PyQt5.QtNetwork", "PyQt5.sip",
+        "ui", "ui.app", "ui.server", "ui.config", "ui.version", "ui.translate_worker",
         # 内置 pdf2zh
         "pdf2zh", "pdf2zh.high_level", "pdf2zh.doclayout", "pdf2zh.ocr_pipeline",
         "pdf2zh.toc_fix", "pdf2zh.net_policy", "pdf2zh.auto_glossary",
@@ -70,8 +67,9 @@ a = Analysis(
         "duckdb", "plotly", "tkinter", "_tkinter", "IPython", "jupyter",
         "pytest", "setuptools", "pip", "wheel", "sklearn", "scikit-learn",
         "h5py", "psycopg2", "numba", "llvmlite",
-        # 界面已去掉的翻译服务 SDK
+        # 界面已去掉的翻译服务 SDK 与 GUI 框架
         "deepl", "azure", "tencentcloud", "ollama", "xinference_client",
+        "PyQt5", "PyQt6", "PySide2", "PySide6",
     ],
     noarchive=False,
     optimize=0,

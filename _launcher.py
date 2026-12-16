@@ -1,13 +1,14 @@
 """
 pdf2zh 桌面版启动器。
 由 pdf2zh.vbs / pdf2zh.bat 调用，使用 pythonw.exe 运行（无控制台窗口）。
-错误写入 logs/ 下的日志文件，并通过 Qt 对话框提示用户。
+错误写入 logs/ 下的日志文件，并用系统原生对话框提示用户。
 
-首屏启动只做三件事：设置 DLL 搜索路径、设置 Qt 插件路径、打开窗口。
-onnxruntime 与 AI 版面模型的加载都在翻译 worker 线程里按需进行，不阻塞首屏。
+启动只做两件事：设置 DLL 搜索路径、启动本地服务并打开浏览器。
+onnxruntime 与 AI 版面模型的加载都在翻译线程里按需进行，不阻塞启动。
 """
 import sys
 import os
+import subprocess
 import traceback
 from pathlib import Path
 from datetime import datetime
@@ -32,32 +33,32 @@ def log(msg: str):
 
 
 def show_error_dialog(title: str, message: str):
-    """尝试用 Qt 显示错误，失败则用 Windows 原生对话框。"""
-    try:
-        from PyQt5.QtWidgets import QApplication, QMessageBox
-        QApplication.instance() or QApplication(sys.argv)
-        msg_box = QMessageBox()
-        msg_box.setWindowTitle(title)
-        msg_box.setText(message)
-        msg_box.setIcon(QMessageBox.Critical)
-        msg_box.setDetailedText(f"日志文件: {LOG_FILE}")
-        msg_box.exec_()
-    except Exception:
+    """用系统原生对话框提示用户（Windows: MessageBox；macOS: osascript）。"""
+    text = f"{message}\n\n日志文件: {LOG_FILE}"
+    if sys.platform == "win32":
         try:
             import ctypes
-            ctypes.windll.user32.MessageBoxW(0, f"{message}\n\n日志文件: {LOG_FILE}", title, 0x10)
+            ctypes.windll.user32.MessageBoxW(0, text, title, 0x10)
+        except Exception:
+            pass
+    elif sys.platform == "darwin":
+        try:
+            safe_title = title.replace("\\", "\\\\").replace('"', '\\"')
+            safe_text = text.replace("\\", "\\\\").replace('"', '\\"')
+            subprocess.Popen(["osascript", "-e",
+                              f'display alert "{safe_title}" message "{safe_text}" as critical'])
         except Exception:
             pass
 
 
 def setup_native_dll_dirs():
-    """在 PyQt5 之前把程序自带的本机 DLL 目录加进搜索路径。
+    """在导入 onnxruntime 之前把程序自带的本机 DLL 目录加进搜索路径。
 
     - core/runtime、onnxruntime/capi：onnxruntime 的 pyd 依赖这些目录；
     - 预载 pikepdf 自带的 14.42 版 VC++ 运行库（msvcp140）：onnxruntime 1.21 需要较新的
       运行库，用户电脑上可能只有旧版，统一用安装包里这一份。
 
-    这里只设置路径、装载 DLL，不导入 onnxruntime / onnx（导入和模型加载都在 worker 线程里做）。
+    这里只设置路径、装载 DLL，不导入 onnxruntime / onnx（导入和模型加载都在翻译线程里做）。
     """
     if sys.platform != "win32":
         return
@@ -82,24 +83,18 @@ def setup_native_dll_dirs():
 
 
 def main():
-    log("=== pdf2zh 桌面版启动 ===")
+    log("=== pdf2zh 启动 ===")
     log(f"Python: {sys.version}")
     log(f"工作目录: {os.getcwd()}")
-
-    # Windows 发行包：Qt 插件在自带 site-packages 里；macOS 的 .app 由 PyInstaller 自己管理插件路径，不要覆盖
-    qt_plugin_path = APP_DIR / "core" / "site-packages" / "PyQt5" / "Qt5" / "plugins"
-    if qt_plugin_path.is_dir():
-        os.environ["QT_PLUGIN_PATH"] = str(qt_plugin_path)
-    os.environ.setdefault("QT_AUTO_SCREEN_SCALE_FACTOR", "1")
 
     setup_native_dll_dirs()
 
     try:
         log("导入 ui.app ...")
         from ui.app import main as run_app
-        log("导入成功，启动 GUI ...")
+        log("导入成功，启动本地服务 ...")
         code = run_app(sys.argv)
-        log(f"GUI 退出，返回码 {code}")
+        log(f"服务退出，返回码 {code}")
         sys.exit(code)
     except ImportError as e:
         msg = f"模块导入失败: {e}\n\n请检查安装目录是否完整（core\\site-packages 与 ui 文件夹）。"
