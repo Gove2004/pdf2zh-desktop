@@ -4,9 +4,13 @@
 
 1. 把整个 `pdf2zh-desktop` 文件夹解压到任意位置（路径里不要有中文和空格更稳妥）。
 2. 双击 **`VC_redist.x64.exe`** 安装 Microsoft Visual C++ 运行库（版面检测模型需要；已装过可跳过）。
-3. 双击 **`pdf2zh.vbs`**（或 `pdf2zh.exe` / `pdf2zh.bat`）启动，系统默认浏览器会自动打开界面（本地服务只监听 `127.0.0.1`，端口 8765 起）。也可以双击 `install.bat`：它会检查环境、补装 VC++ 运行库并在桌面创建「pdf2zh 桌面版」快捷方式。
+3. 双击 **`pdf2zh.vbs`**（或 `pdf2zh.bat`）启动，系统默认浏览器会自动打开界面（本地服务只监听 `127.0.0.1`，端口 8765 起）。也可以双击 `install.bat`：它会检查环境、补装 VC++ 运行库并在桌面创建「pdf2zh 桌面版」快捷方式。
 
 不需要安装 Python，运行环境已经在 `core\runtime` 里。
+
+## macOS
+
+把整个项目文件夹拷到 Mac 上，双击 `pdf2zh.command`（首次运行需要系统有 Python 3.10+ 和网络：脚本会在 `~/.pdf2zh-desktop-venv` 创建虚拟环境并按 `requirements-macos.txt` 安装依赖，几分钟；以后每次直接启动）。若双击无反应，先在终端执行 `chmod +x pdf2zh.command`。不再提供 exe / dmg 安装包。
 
 ## 翻译一份 PDF
 

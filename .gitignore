@@ -1,4 +1,4 @@
-# 运行时与本地产物（macOS 构建由 GitHub Actions 重新 pip 安装依赖，不需要提交 Windows 的 core/）
+# 运行时与本地产物（Windows 的 core/ 不提交；macOS 脚本启动时在 ~/.pdf2zh-desktop-venv 里自行安装依赖）
 core/
 logs/
 cache/
@@ -6,9 +6,8 @@ pdf2zh_files/
 dist/
 build/
 .venv*/
-*.dmg
 *.pyc
 __pycache__/
-pdf2zh.exe
 VC_redist.x64.exe
-diagnostic_report_*.txtconfig/app.json
+diagnostic_report_*.txt
+config/app.json

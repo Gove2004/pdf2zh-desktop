@@ -2,7 +2,7 @@
 
 A portable local app that translates PDF papers into Chinese (or other languages). It bundles an embedded Python 3.12 runtime with a locally modified copy of the [PDFMathTranslate](https://github.com/Byaidu/PDFMathTranslate) library (`core/site-packages/pdf2zh`); the UI is a local HTTP server plus a browser page (Python stdlib `http.server`, no PyQt or other GUI framework).
 
-Version: **2.3.44** (single source of truth: `ui/version.py`).
+Version: **2.3.45** (single source of truth: `ui/version.py`).
 
 ## Interface
 
@@ -40,8 +40,8 @@ User settings live in `%USERPROFILE%\pdf2zh_gui_config.json` (API keys are store
 
 ```
 pdf2zh-desktop/
-├─ pdf2zh.exe                             lightweight launcher exe (runs _launcher.py via core\runtime\pythonw.exe)
-├─ pdf2zh.vbs / pdf2zh.bat                launchers (no console window)
+├─ pdf2zh.vbs / pdf2zh.bat                Windows launch scripts (no console window; run _launcher.py via core\runtime\pythonw.exe)
+├─ pdf2zh.command                         macOS launch script (first run creates ~/.pdf2zh-desktop-venv and installs deps)
 ├─ _launcher.py                           sets DLL search paths, imports ui.app
 ├─ ui/
 │  ├─ app.py                              entry: start local server, open browser, single-instance forward
@@ -54,9 +54,8 @@ pdf2zh-desktop/
 ├─ core/site-packages/                    pinned dependencies + locally modified pdf2zh
 ├─ assets/                                icons, layout model doclayout_yolo.onnx, font
 ├─ config/app.json                        generated at build time
-├─ scripts/                               build_env.ps1, gen_app_json.py, build_launcher_exe.ps1 + win_launcher.py, build_macos.sh
+├─ scripts/                               build_env.ps1, gen_app_json.py
 ├─ requirements.in / requirements.txt     top-level deps / pinned lock (macOS uses requirements-macos.txt)
-├─ pdf2zh.spec                            PyInstaller spec for macOS
 ├─ diagnostic.bat                         generates a system diagnostic report
 ├─ install.bat / uninstall.bat            install (VC++ runtime + shortcut) / uninstall
 └─ pdf2zh_files/ logs/ cache/             created at runtime: output & uploaded files, startup logs, translation cache
@@ -73,14 +72,16 @@ pwsh -File scripts\build_env.ps1 -PythonExe "C:\Python312\python.exe"
 ```
 
 It installs the pinned requirements into `core\site-packages` and regenerates `config/app.json`. Pass `-RuntimeZip <python-3.12.x-embed-amd64.zip>` if `core\runtime` is missing.
-- Rebuild `pdf2zh.exe` (needs a Python 3.11+ with PyInstaller): `pwsh -File scripts\build_launcher_exe.ps1 -PythonExe <python.exe>`.
-- macOS installer (must be built on macOS; PyInstaller cannot cross-compile): `bash scripts/build_macos.sh` builds `pdf2zh.app` from `pdf2zh.spec` and produces `dist/pdf2zh-desktop-<version>-macos-<arch>.dmg`.
-- GitHub Actions (no Mac needed): `.github/workflows/build-macos.yml` builds both Apple Silicon (arm64) and Intel (x86_64) DMGs on GitHub's macOS runners. Push the repo to GitHub, open Actions, choose "Build macOS installer" and Run workflow, then download the `pdf2zh-macos-arm64` / `pdf2zh-macos-x86_64` artifacts. Pushing a `v*` tag also attaches the DMGs to the GitHub Release. Only sources and `assets/` need to be committed (`.gitignore` excludes `core/`, `pdf2zh.exe`, `VC_redist.x64.exe`, etc.).
+- Launch (no exe / dmg installers; everything starts from scripts):
+  - Windows: double-click `pdf2zh.vbs` (no console window) or `pdf2zh.bat`, which run `_launcher.py` via `core\runtime\pythonw.exe`.
+  - macOS: copy the project folder to the Mac and double-click `pdf2zh.command`. On first run (needs Python 3.10+ and network) it creates `~/.pdf2zh-desktop-venv` and runs `pip install -r requirements-macos.txt`; later runs start immediately and open the browser on port 8765+.
+- Size note: the UI itself is under 1 MB (`ui/`). The bulk is translation-engine dependencies (~450 MB: `cv2` 108 MB, `pymupdf` 47 MB, `onnxruntime` 34 MB, `numpy` 38 MB, layout model `doclayout_yolo.onnx` 72 MB, CJK font 13 MB, ...). The former ~300 MB macOS DMG was PyInstaller bundling those dependencies; script launch installs them into a venv on first run instead of distributing a large archive.
 
 ## Troubleshooting
 
 - Nothing happens on launch / crash: read the newest `logs/startup_*.log`, or run `diagnostic.bat`.
 - Browser did not open: visit `http://127.0.0.1:8765/` manually (the port increments up to 8794 if busy; see the startup log).
+- macOS `pdf2zh.command` does nothing: run `chmod +x pdf2zh.command` in Terminal and retry; install Python 3 if missing.
 - Quit the app: click Exit at the bottom of the left panel; closing the browser tab leaves the local server running.
 - Layout model failed to load: install `VC_redist.x64.exe` (or run `install.bat`), restart, and make sure `assets/doclayout_yolo.onnx` exists.
 - Interrupted translation: just start it again; finished pages come from `cache/`.
