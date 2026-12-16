@@ -3,7 +3,7 @@
 #
 # 前提：macOS 13+（Apple Silicon 或 Intel）、Python 3.12（python3.12 或系统 python3）、Xcode Command Line Tools。
 # 用法：在项目根目录执行  bash scripts/build_macos.sh
-#   SKIP_INSTALL=1  bash scripts/build_macos.sh   已装好 requirements.txt + pyinstaller 时跳过建虚拟环境和 pip 安装（CI 用）
+#   SKIP_INSTALL=1  bash scripts/build_macos.sh   已装好 requirements-macos.txt + pyinstaller 时跳过建虚拟环境和 pip 安装（CI 用）
 # 产物：dist/pdf2zh.app 和 dist/pdf2zh-desktop-<版本号>-macos-<架构>.dmg
 set -euo pipefail
 
@@ -24,7 +24,7 @@ if [ "${SKIP_INSTALL:-0}" != "1" ]; then
     source "$VENV/bin/activate"
     python -m pip install --upgrade pip
     echo "==> 安装依赖（requirements.txt + pyinstaller）"
-    python -m pip install -r "$ROOT/requirements.txt" pyinstaller
+    python -m pip install -r "$ROOT/requirements-macos.txt" pyinstaller
 fi
 
 echo "==> 用 pdf2zh.spec 打包 pdf2zh.app"
