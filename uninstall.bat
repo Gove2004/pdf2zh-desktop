@@ -85,7 +85,6 @@ rmdir /s /q "logs" 2>nul
 del "_launcher.py" 2>nul
 del "pdf2zh.bat" 2>nul
 del "pdf2zh.vbs" 2>nul
-del "pdf2zh.command" 2>nul
 del "pdf2zh.exe" 2>nul
 del "pdf2zh.spec" 2>nul
 del "install.bat" 2>nul

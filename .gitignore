@@ -11,4 +11,4 @@ build/
 __pycache__/
 pdf2zh.exe
 VC_redist.x64.exe
-diagnostic_report_*.txt
+diagnostic_report_*.txtconfig/app.json
