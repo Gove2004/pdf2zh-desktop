@@ -1,0 +1,29 @@
+# pdf2zh 桌面版顶层依赖（不锁版本）。
+# 锁定到具体版本的结果见 requirements.txt，安装脚本是 scripts/build_env.ps1。
+# 新增依赖：先加到这里，再用有 pip 的 Python 重新生成 requirements.txt（见 scripts/build_env.ps1 头部说明）。
+
+# 界面
+PyQt5
+
+# PDF 解析与生成
+PyMuPDF
+pikepdf
+pdfminer.six
+
+# 版面分析模型 / OCR
+onnx
+onnxruntime
+rapidocr-onnxruntime
+huggingface-hub
+opencv-python-headless
+numpy
+
+# 翻译服务：AI（OpenAI 兼容接口，任意兼容网关）与网页版（Bing / Google）
+openai
+requests
+
+# 通用
+tenacity
+tqdm
+peewee
+babeldoc

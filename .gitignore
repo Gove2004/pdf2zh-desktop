@@ -1,0 +1,14 @@
+# 运行时与本地产物（macOS 构建由 GitHub Actions 重新 pip 安装依赖，不需要提交 Windows 的 core/）
+core/
+logs/
+cache/
+pdf2zh_files/
+dist/
+build/
+.venv*/
+*.dmg
+*.pyc
+__pycache__/
+pdf2zh.exe
+VC_redist.x64.exe
+diagnostic_report_*.txt
