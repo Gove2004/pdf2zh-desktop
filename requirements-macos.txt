@@ -2,8 +2,7 @@
 # 差异说明（Windows 专用 wheel 在 macOS 上没有对应版本）：
 #   - PyQt5-Qt5：macOS 不锁版本，由 pip 根据 PyQt5 自动选择 5.15.x 的 macOS wheel
 #   - opencv-python-headless：4.11.0.86 无 macOS wheel，改用 4.10.0.84
-#   - psutil：7.0.0 无 macOS wheel，改用 6.0.0
-#   - peewee==3.18.1、untokenize==0.1.1 无 macOS wheel，由 pip 从源码包构建
+#   - psutil==7.0.0、peewee==3.18.1、untokenize==0.1.1 无 macOS wheel，由 pip 从源码包构建
 aiofiles==24.1.0
 annotated-types==0.7.0
 anyio==4.9.0
@@ -55,7 +54,7 @@ peewee==3.18.1
 pikepdf==9.7.0
 pillow==11.2.1
 protobuf==6.33.5
-psutil==6.0.0
+psutil==7.0.0
 pyclipper==1.3.0.post6
 pycparser==3.0
 pydantic==2.12.5
