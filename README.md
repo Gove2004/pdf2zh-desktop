@@ -2,7 +2,7 @@
 
 把 PDF 论文翻译成中文（或其他语言）的本地工具。基于 [PDFMathTranslate](https://github.com/Byaidu/PDFMathTranslate) 的翻译库（`core/site-packages/pdf2zh`，带本地修改），界面是本地 HTTP 服务 + 浏览器页面（Python 标准库 `http.server`，不依赖 PyQt 等 GUI 框架）。
 
-当前版本：**2.3.45**（版本号唯一来源是 `ui/version.py`）。
+当前版本：**2.3.44**（版本号唯一来源是 `ui/version.py`）。
 
 ## 界面
 
@@ -42,8 +42,8 @@
 
 ```
 pdf2zh-desktop/
-├─ pdf2zh.vbs / pdf2zh.bat                Windows 启动脚本（无控制台窗口，调 core\runtime\pythonw.exe _launcher.py）
-├─ pdf2zh.command                         macOS 启动脚本（首次创建 ~/.pdf2zh-desktop-venv 并安装依赖，之后直接启动）
+├─ pdf2zh.exe                             轻量启动器 exe（用 core\runtime\pythonw.exe 启动 _launcher.py）
+├─ pdf2zh.vbs / pdf2zh.bat                启动入口（无控制台窗口）
 ├─ _launcher.py                           启动器：设置 DLL 搜索路径，导入 ui.app
 ├─ ui/
 │  ├─ app.py                              入口：启动本地服务、打开浏览器、单实例转发
@@ -56,8 +56,10 @@ pdf2zh-desktop/
 ├─ core/site-packages/                    锁定版本的依赖 + 带本地修改的 pdf2zh 库
 ├─ assets/                                图标、版面模型 doclayout_yolo.onnx、字体
 ├─ config/app.json                        构建时生成（版本信息）
-├─ scripts/                               build_env.ps1（装依赖 + 生成 app.json）、gen_app_json.py
+├─ scripts/                               build_env.ps1（装依赖 + 生成 app.json）、gen_app_json.py、
+│                                         build_launcher_exe.ps1 + win_launcher.py（构建 pdf2zh.exe）、build_macos.sh（macOS 打 DMG）
 ├─ requirements.in / requirements.txt     顶层依赖 / 锁定版本（macOS 用 requirements-macos.txt）
+├─ pdf2zh.spec                            macOS 的 PyInstaller 打包配置
 ├─ diagnostic.bat                         系统诊断（生成报告）
 ├─ install.bat / uninstall.bat            安装（VC++ 运行库 + 快捷方式）/ 卸载
 └─ pdf2zh_files/ logs/ cache/             运行时生成：输出与上传临时文件、启动日志、翻译缓存
@@ -75,16 +77,19 @@ pwsh -File scripts\build_env.ps1 -PythonExe "C:\Python312\python.exe"
 
 脚本会按 `requirements.txt` 把依赖装到 `core\site-packages`，并生成 `config/app.json`。`core\runtime` 缺失时可加 `-RuntimeZip <python-3.12.x-embed-amd64.zip>` 解压。
 
-- 启动方式（不再提供 exe / dmg 安装包，全部用脚本启动）：
-  - Windows：双击 `pdf2zh.vbs`（无黑窗）或 `pdf2zh.bat`，等价于用 `core\runtime\pythonw.exe` 运行 `_launcher.py`。
-  - macOS：把整个项目文件夹拷到 Mac 上，双击 `pdf2zh.command`（首次运行需要系统装有 Python 3.10+ 和网络：脚本会在 `~/.pdf2zh-desktop-venv` 建虚拟环境并按 `requirements-macos.txt` 安装依赖，之后每次直接启动；端口 8765 起，自动打开默认浏览器）。
-- 体积说明：界面本身只有不到 1 MB（`ui/`）。真正占空间的是翻译引擎依赖（约 450 MB：`cv2` 108 MB、`pymupdf` 47 MB、`onnxruntime` 34 MB、`numpy` 38 MB、版面模型 `doclayout_yolo.onnx` 72 MB、中文字体 13 MB 等），之前 300 MB 的 macOS DMG 就是 PyInstaller 把这套依赖整体打包的结果；脚本启动在 macOS 上改为首次运行时 pip 安装到虚拟环境，不再分发大安装包。
+- 重建 `pdf2zh.exe`（Windows 启动器 exe，需装有 PyInstaller 的 Python 3.11+）：
+
+```powershell
+pwsh -File scripts\build_launcher_exe.ps1 -PythonExe "D:\python\python\python.exe"
+```
+
+- macOS 安装包（必须在 macOS 上构建，Windows 不能交叉编译）：`bash scripts/build_macos.sh`，脚本会创建虚拟环境、安装依赖、用 `pdf2zh.spec` 打包 `pdf2zh.app` 并生成 `dist/pdf2zh-desktop-<版本>-macos-<架构>.dmg`。
+- GitHub Actions 打 macOS 安装包（不用自己有 Mac）：`.github/workflows/build-macos.yml` 会在 GitHub 的 macOS 运行器上分别打 Apple Silicon（arm64）和 Intel（x86_64）两个 `.dmg`。把项目推到 GitHub 后，在仓库 Actions 页面选「Build macOS installer」→ Run workflow，跑完在该次运行的 Artifacts 里下载 `pdf2zh-macos-arm64` / `pdf2zh-macos-x86_64`；推送 `v*` 标签时还会自动挂到 GitHub Release。仓库只需提交源码与 `assets/`，`core/`、`pdf2zh.exe`、`VC_redist.x64.exe` 等已被 `.gitignore` 排除。
 
 ## 常见问题
 
 - **双击没反应 / 闪退**：看 `logs/startup_*.log` 最新一份；或双击 `diagnostic.bat` 生成诊断报告。
 - **浏览器没有自动打开**：手动访问 `http://127.0.0.1:8765/`（端口被占用时依次顺延到 8794，可看 `logs/startup_*.log`）。
-- **macOS 双击 pdf2zh.command 没反应**：在终端执行 `chmod +x pdf2zh.command` 后重试；没装 Python 3 时先装 Python。
 - **退出程序**：点左栏底部「退出」（关闭本地服务）；只关浏览器标签页不会停掉后台服务。
 - **提示版面模型加载失败**：安装 `VC_redist.x64.exe`（或运行 `install.bat`）后重启；确认 `assets/doclayout_yolo.onnx` 存在。
 - **翻译中断**：重新点「开始翻译」即可，已翻译部分走 `cache/` 不会重复计费。
