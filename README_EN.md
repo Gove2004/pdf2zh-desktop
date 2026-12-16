@@ -2,7 +2,7 @@
 
 A portable local app that translates PDF papers into Chinese (or other languages). It bundles an embedded Python 3.12 runtime with a locally modified copy of the [PDFMathTranslate](https://github.com/Byaidu/PDFMathTranslate) library (`core/site-packages/pdf2zh`); the UI is a local HTTP server plus a browser page (Python stdlib `http.server`, no PyQt or other GUI framework).
 
-Version: **2.3.44** (single source of truth: `ui/version.py`).
+Version: **2.3.46** (single source of truth: `ui/version.py`).
 
 ## Interface
 

@@ -2,7 +2,7 @@
 
 把 PDF 论文翻译成中文（或其他语言）的本地工具。基于 [PDFMathTranslate](https://github.com/Byaidu/PDFMathTranslate) 的翻译库（`core/site-packages/pdf2zh`，带本地修改），界面是本地 HTTP 服务 + 浏览器页面（Python 标准库 `http.server`，不依赖 PyQt 等 GUI 框架）。
 
-当前版本：**2.3.44**（版本号唯一来源是 `ui/version.py`）。
+当前版本：**2.3.46**（版本号唯一来源是 `ui/version.py`）。
 
 ## 界面
 
