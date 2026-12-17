@@ -9,7 +9,6 @@
 
 对外提供：
     TranslateWorker       单文件翻译线程
-    BatchTranslateWorker  批量翻译线程（同线程顺序跑，模型只加载一次）
     get_translator_class  按类名取翻译器
     parse_page_range      解析 "1-5, 8" 这样的页码范围
 """
@@ -347,42 +346,3 @@ class TranslateWorker(QThread):
                 e = RuntimeError("模型加载进程异常退出")
             self.error.emit(_raise_for_net(self, e))
 
-
-class BatchTranslateWorker(QThread):
-    """多文件顺序翻译线程。"""
-
-    started_file = pyqtSignal(int, int, str)   # 序号(1起), 总数, 文件名
-    progress = pyqtSignal(int, str)             # 当前文件百分比, 描述
-    file_finished = pyqtSignal(str, dict)       # 文件名, 结果
-    file_error = pyqtSignal(str, str)           # 文件名, 错误
-    batch_finished = pyqtSignal(int, int)       # 成功数, 失败数
-
-    def __init__(self, files: list, params: dict, parent=None):
-        super().__init__(parent)
-        self.setStackSize(WORKER_STACK_SIZE)
-        self.files = list(files)
-        self.params = dict(params)
-        self.cancelled = False
-
-    def cancel(self):
-        self.cancelled = True
-
-    def run(self):
-        ok = fail = 0
-        total = len(self.files)
-        for i, path in enumerate(self.files, 1):
-            if self.cancelled:
-                fail += 1
-                continue
-            name = os.path.basename(path)
-            self.started_file.emit(i, total, name)
-            p = dict(self.params)
-            p["file_path"] = path
-            try:
-                out = translate_one(p, self.progress.emit, lambda: self.cancelled)
-                ok += 1
-                self.file_finished.emit(name, out)
-            except BaseException as e:  # noqa: BLE001
-                fail += 1
-                self.file_error.emit(name, _raise_for_net(self, e))
-        self.batch_finished.emit(ok, fail)

@@ -39,6 +39,7 @@ class PDFPreviewWidget(QWidget):
     """PDF 预览：滚动的页面列表 + 底部工具条。"""
 
     fullscreen_clicked = pyqtSignal()
+    pdf_dropped = pyqtSignal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -51,6 +52,7 @@ class PDFPreviewWidget(QWidget):
         self._rendered = set()
         self._cur_page = 1
         self._thumbs_ready = False
+        self.setAcceptDrops(True)
         self.setup_ui()
 
     # ── UI ──
@@ -94,12 +96,14 @@ class PDFPreviewWidget(QWidget):
         self.pages_layout.setContentsMargins(12, 12, 12, 12)
         self.pages_layout.setSpacing(10)
         self.pages_layout.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+        self.scroll.setAcceptDrops(True)
+        self.scroll.viewport().setAcceptDrops(True)
         self.scroll.setWidget(self.container)
         body.addWidget(self.scroll, 1)
         root.addLayout(body, 1)
 
         # 空状态提示（盖在滚动区中央）
-        self.hint = QLabel("拖入 PDF 文件到此")
+        self.hint = QLabel("把单个 PDF 拖到这里")
         self.hint.setAlignment(Qt.AlignCenter)
         self.hint.setObjectName("Hint")
         self.hint.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -219,7 +223,7 @@ class PDFPreviewWidget(QWidget):
         self._set_doc_controls(False)
         self.thumb_list.clear()
         self.thumbs_btn.setChecked(False)
-        self.hint.setText("拖入 PDF 文件到此")
+        self.hint.setText("把单个 PDF 拖到这里")
         self.hint.show()
 
     # ── 布局/渲染 ──
@@ -297,11 +301,57 @@ class PDFPreviewWidget(QWidget):
             self.thumb_list.blockSignals(False)
 
     # ── 事件 ──
+    @staticmethod
+    def _single_pdf_from_mime(mime):
+        """拖入内容里只取第一个 PDF 文件路径（不支持多文件）。"""
+        if not mime.hasUrls():
+            return ""
+        for u in mime.urls():
+            if u.isLocalFile():
+                p = u.toLocalFile()
+                if p.lower().endswith(".pdf"):
+                    return p
+        return ""
+
+    def _handle_drag_event(self, event) -> bool:
+        if self._single_pdf_from_mime(event.mimeData()):
+            event.acceptProposedAction()
+            return True
+        return False
+
+    def _handle_drop_event(self, event) -> bool:
+        p = self._single_pdf_from_mime(event.mimeData())
+        if p:
+            event.acceptProposedAction()
+            self.pdf_dropped.emit(p)
+            return True
+        return False
+
+    def dragEnterEvent(self, event):
+        if not self._handle_drag_event(event):
+            super().dragEnterEvent(event)
+
+    def dragMoveEvent(self, event):
+        if not self._handle_drag_event(event):
+            super().dragMoveEvent(event)
+
+    def dropEvent(self, event):
+        if not self._handle_drop_event(event):
+            super().dropEvent(event)
+
     def eventFilter(self, obj, event):
-        if obj is self.scroll.viewport() and event.type() == event.Resize:
-            self.hint.setGeometry(self.scroll.viewport().rect())
-            if self._doc is not None:
-                self._render_visible()
+        if obj is self.scroll.viewport():
+            et = event.type()
+            if et == event.Resize:
+                self.hint.setGeometry(self.scroll.viewport().rect())
+                if self._doc is not None:
+                    self._render_visible()
+            elif et == event.DragEnter or et == event.DragMove:
+                self._handle_drag_event(event)
+                return True
+            elif et == event.Drop:
+                self._handle_drop_event(event)
+                return True
         return super().eventFilter(obj, event)
 
     def resizeEvent(self, event):

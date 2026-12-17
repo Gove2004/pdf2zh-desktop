@@ -14,12 +14,12 @@ from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QComboBox, QLineEdit,
     QFileDialog, QProgressBar, QTextEdit, QGroupBox, QCheckBox, QSpinBox,
-    QMessageBox, QFrame, QScrollArea, QSizePolicy, QListWidget, QAbstractItemView,
+    QMessageBox, QFrame, QScrollArea, QSizePolicy,
 )
 
 from ui.config import UserConfigManager
 from ui.translate_worker import (
-    TranslateWorker, BatchTranslateWorker, get_translator_class, parse_page_range,
+    TranslateWorker, get_translator_class, parse_page_range,
 )
 from ui.pages.preview import PDFPreviewWidget
 
@@ -107,16 +107,12 @@ class TranslatePage(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.batch_files = []
         self.current_file = ""
         self.worker = None
-        self.batch_worker = None
         self._test_worker = None
         self._api_inputs = {}       # env 名 → QLineEdit
         self._scan_auto = False
         self.output_paths = {}
-        self._batch_outputs = []
-        self._batch_errors = {}
         self.setup_ui()
         self.load_saved_config()
         self.connect_auto_save()
@@ -150,31 +146,6 @@ class TranslatePage(QWidget):
         form.setSpacing(6)
         scroll.setWidget(inner)
         left_layout.addWidget(scroll, 1)
-
-        # ── 文件 ──
-        file_row = QHBoxLayout()
-        file_row.setSpacing(4)
-        self.browse_btn = QPushButton("选择文件")
-        self.browse_btn.clicked.connect(self.browse_file)
-        self.browse_folder_btn = QPushButton("文件夹")
-        self.browse_folder_btn.setToolTip("添加文件夹里的全部 PDF")
-        self.browse_folder_btn.clicked.connect(self.add_batch_folder)
-        self.clear_files_btn = QPushButton("清空")
-        self.clear_files_btn.clicked.connect(self.clear_files)
-        self.file_count_label = QLabel("拖入 PDF 或点击选择")
-        self.file_count_label.setObjectName("Hint")
-        file_row.addWidget(self.browse_btn)
-        file_row.addWidget(self.browse_folder_btn)
-        file_row.addWidget(self.clear_files_btn)
-        file_row.addWidget(self.file_count_label, 1)
-        form.addLayout(file_row)
-
-        self.file_list = QListWidget()
-        self.file_list.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.file_list.setMaximumHeight(88)
-        self.file_list.setVisible(False)
-        self.file_list.currentRowChanged.connect(self._on_file_row_changed)
-        form.addWidget(self.file_list)
 
         # ── 翻译服务 ──
         svc_row = QHBoxLayout()
@@ -418,6 +389,7 @@ class TranslatePage(QWidget):
         self.preview.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)
         rl.addWidget(self.preview)
         self.preview.fullscreen_clicked.connect(self._toggle_preview_fullscreen)
+        self.preview.pdf_dropped.connect(self.load_single_file)
         root.addWidget(right, 1)
 
     @staticmethod
@@ -434,75 +406,17 @@ class TranslatePage(QWidget):
         _apply(group.isChecked())
 
     # ══════════════════════════════════════════════════════════
-    #  文件
+    #  文件（只支持从右侧拖入单个 PDF）
     # ══════════════════════════════════════════════════════════
-    def add_files(self, paths):
-        added = False
-        for p in paths or []:
-            p = os.path.abspath(p)
-            if not p.lower().endswith(".pdf") or not os.path.isfile(p):
-                continue
-            if p not in self.batch_files:
-                self.batch_files.append(p)
-                self.file_list.addItem(os.path.basename(p))
-                added = True
-        if added:
-            self._refresh_file_ui()
-            if not self.current_file:
-                self.file_list.setCurrentRow(0)
-                self._select_file(0)
-        return added
-
-    def browse_file(self):
-        paths, _ = QFileDialog.getOpenFileNames(self, "选择 PDF 文件", "", "PDF 文件 (*.pdf)")
-        if paths:
-            self.add_files(paths)
-
-    def add_batch_folder(self):
-        folder = QFileDialog.getExistingDirectory(self, "选择文件夹")
-        if not folder:
+    def load_single_file(self, path: str):
+        """接收拖入的单个 PDF：加载预览并重置上一次译文。"""
+        p = os.path.abspath(path)
+        if not p.lower().endswith(".pdf") or not os.path.isfile(p):
             return
-        found = []
-        for root, _, files in os.walk(folder):
-            for f in sorted(files):
-                if f.lower().endswith(".pdf"):
-                    found.append(os.path.join(root, f))
-        if not found:
-            QMessageBox.information(self, "提示", "这个文件夹里没有 PDF 文件")
-            return
-        self.add_files(found[:200])
-
-    def clear_files(self):
-        self.batch_files = []
-        self.current_file = ""
-        self.file_list.clear()
-        self._refresh_file_ui()
-        self.preview.clear()
+        self.current_file = p
         self._clear_outputs()
-
-    def _refresh_file_ui(self):
-        n = len(self.batch_files)
-        self.file_list.setVisible(n > 1)
-        self.clear_files_btn.setEnabled(n > 0)
-        if n == 0:
-            self.file_count_label.setText("拖入 PDF 或点击选择")
-        elif n == 1:
-            self.file_count_label.setText(os.path.basename(self.batch_files[0]))
-        else:
-            self.file_count_label.setText(f"已选 {n} 个文件")
-
-    def _on_file_row_changed(self, row):
-        if 0 <= row < len(self.batch_files):
-            self._select_file(row)
-
-    def _select_file(self, index):
-        path = self.batch_files[index]
-        if path == self.current_file:
-            return
-        self.current_file = path
-        self._clear_outputs()
-        self.preview.load_pdf(path)
-        self._detect_pdf_info(path)
+        self.preview.load_pdf(p)
+        self._detect_pdf_info(p)
         self.status_label.setText("就绪")
 
     def _detect_pdf_info(self, file_path):
@@ -817,19 +731,16 @@ class TranslatePage(QWidget):
         self.progress_bar.style().polish(self.progress_bar)
 
     def preview_first_page(self):
-        if not self.batch_files:
-            QMessageBox.warning(self, "提示", "请先添加 PDF 文件")
+        if not self.current_file:
+            QMessageBox.warning(self, "提示", "请先将单个 PDF 拖到右侧预览区")
             return
         self.page_combo.setCurrentText("仅首页")
         self.start_translation()
 
     def start_translation(self):
-        files = list(self.batch_files)
-        if not files:
-            QMessageBox.warning(self, "提示", "请先添加 PDF 文件")
-            return
         if not self.current_file:
-            self.current_file = files[0]
+            QMessageBox.warning(self, "提示", "请先将单个 PDF 拖到右侧预览区")
+            return
 
         service = self.service_combo.currentText()
         cls_name = SERVICES.get(service, ("", ""))[0]
@@ -886,30 +797,17 @@ class TranslatePage(QWidget):
         self._set_progress_done(False)
         self.progress_bar.setValue(0)
 
-        if len(files) > 1:
-            self._batch_outputs = []
-            self._batch_errors = {}
-            self.status_label.setText(f"正在批量翻译 {len(files)} 个文件…")
-            self.batch_worker = BatchTranslateWorker(files, params, self)
-            self.batch_worker.started_file.connect(self._on_batch_started)
-            self.batch_worker.progress.connect(self._on_progress)
-            self.batch_worker.file_finished.connect(self._on_batch_file_finished)
-            self.batch_worker.file_error.connect(self._on_batch_file_error)
-            self.batch_worker.batch_finished.connect(self._on_batch_finished)
-            self.batch_worker.start()
-        else:
-            params["file_path"] = files[0]
-            self.status_label.setText("正在翻译…")
-            self.worker = TranslateWorker(params, self)
-            self.worker.progress.connect(self._on_progress)
-            self.worker.finished.connect(self._on_finished)
-            self.worker.error.connect(self._on_error)
-            self.worker.start()
+        params["file_path"] = self.current_file
+        self.status_label.setText("正在翻译…")
+        self.worker = TranslateWorker(params, self)
+        self.worker.progress.connect(self._on_progress)
+        self.worker.finished.connect(self._on_finished)
+        self.worker.error.connect(self._on_error)
+        self.worker.start()
 
     def cancel_translation(self):
-        for w in (self.worker, self.batch_worker):
-            if w is not None and w.isRunning():
-                w.cancel()
+        if self.worker is not None and self.worker.isRunning():
+            self.worker.cancel()
         self.status_label.setText("正在取消…")
 
     def _on_progress(self, percent: int, desc: str):
@@ -944,29 +842,6 @@ class TranslatePage(QWidget):
         self.status_label.setText("翻译失败")
         QMessageBox.critical(self, "翻译失败", str(msg))
 
-    # ── 批量 ──
-    def _on_batch_started(self, index, total, name):
-        self.status_label.setText(f"正在翻译 {index}/{total}：{name}")
-
-    def _on_batch_file_finished(self, name, result):
-        self._batch_outputs.append((name, result))
-        self._show_outputs(result)
-
-    def _on_batch_file_error(self, name, msg):
-        self._batch_errors[name] = msg
-
-    def _on_batch_finished(self, ok: int, fail: int):
-        self._set_busy(False)
-        self._set_progress_done(True if ok else False)
-        self.status_label.setText(f"批量翻译完成：成功 {ok} 个，失败 {fail} 个")
-        if self._batch_outputs:
-            lines = [f"成功 {ok} 个，失败 {fail} 个"]
-            if self._batch_errors:
-                lines.append("")
-                for name, msg in list(self._batch_errors.items())[:5]:
-                    lines.append(f"· {name}：{str(msg).splitlines()[0][:80]}")
-            QMessageBox.information(self, "批量翻译结果", "\n".join(lines))
-
     # ══════════════════════════════════════════════════════════
     #  输出
     # ══════════════════════════════════════════════════════════
@@ -984,10 +859,9 @@ class TranslatePage(QWidget):
         QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
 
     def shutdown(self):
-        for w in (self.worker, self.batch_worker):
-            try:
-                if w is not None and w.isRunning():
-                    w.cancel()
-                    w.wait(1500)
-            except Exception:
-                pass
+        try:
+            if self.worker is not None and self.worker.isRunning():
+                self.worker.cancel()
+                self.worker.wait(1500)
+        except Exception:
+            pass

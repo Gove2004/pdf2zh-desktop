@@ -78,13 +78,13 @@ def main(argv=None) -> int:
         except Exception:
             files = []
         if files:
-            window.translate_page.add_files(files)
+            window.translate_page.load_single_file(files[0])
 
     server.newConnection.connect(on_new_connection)
 
     initial = _pdf_args(argv)
     if initial:
-        QTimer.singleShot(300, lambda: window.translate_page.add_files(initial))
+        QTimer.singleShot(300, lambda: window.translate_page.load_single_file(initial[0]))
     window.show()
     window.raise_()
     window.activateWindow()

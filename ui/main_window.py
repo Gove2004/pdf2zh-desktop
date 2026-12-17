@@ -26,7 +26,6 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(900, 600)
         self.resize(1200, 780)
         self._set_window_icon()
-        self.setAcceptDrops(True)
         self.setup_ui()
         self._apply_theme(self.is_dark, persist=False)
 
@@ -83,21 +82,6 @@ class MainWindow(QMainWindow):
             ctypes.windll.user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0004)
         except Exception:
             pass
-
-    # ══════════════════════════════════════════════════════════
-    #  文件拖放 / 关闭
-    # ══════════════════════════════════════════════════════════
-    def dragEnterEvent(self, event):
-        mime = event.mimeData()
-        if mime.hasUrls() and any(u.toLocalFile().lower().endswith(".pdf") for u in mime.urls()):
-            event.acceptProposedAction()
-
-    def dropEvent(self, event):
-        paths = [u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()]
-        pdfs = [p for p in paths if p.lower().endswith(".pdf") and os.path.isfile(p)]
-        if pdfs:
-            self.translate_page.add_files(pdfs)
-            event.acceptProposedAction()
 
     def closeEvent(self, event):
         try:
