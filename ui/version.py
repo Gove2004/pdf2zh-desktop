@@ -7,4 +7,4 @@
 
 APP_NAME = "pdf2zh"
 APP_TITLE = "pdf2zh 桌面版"
-APP_VERSION = "2.3.47"
+APP_VERSION = "2.3.48"

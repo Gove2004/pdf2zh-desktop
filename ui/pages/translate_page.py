@@ -20,7 +20,6 @@ from PyQt5.QtWidgets import (
 from ui.config import UserConfigManager
 from ui.translate_worker import (
     TranslateWorker, BatchTranslateWorker, get_translator_class, parse_page_range,
-    OUTPUT_MODES,
 )
 from ui.pages.preview import PDFPreviewWidget
 
@@ -218,24 +217,17 @@ class TranslatePage(QWidget):
         lang_row.addWidget(self.lang_to_combo, 1)
         form.addLayout(lang_row)
 
-        # ── 页面 + 输出 ──
+        # ── 页面 ──
         po_row = QHBoxLayout()
         po_row.setSpacing(4)
         self.page_combo = QComboBox()
         self.page_combo.addItems(list(PAGE_OPTIONS.keys()))
         self.page_combo.currentTextChanged.connect(
             lambda t: self.custom_page_edit.setVisible(t == "自定义"))
-        self.output_mode_combo = QComboBox()
-        self.output_mode_combo.addItems(list(OUTPUT_MODES.keys()))
-        self.output_mode_combo.setCurrentText("双语并排")
         lab_page = QLabel("页面")
         lab_page.setObjectName("Hint")
-        lab_out = QLabel("输出")
-        lab_out.setObjectName("Hint")
         po_row.addWidget(lab_page)
         po_row.addWidget(self.page_combo, 1)
-        po_row.addWidget(lab_out)
-        po_row.addWidget(self.output_mode_combo, 1)
         form.addLayout(po_row)
 
         self.custom_page_edit = QLineEdit()
@@ -245,7 +237,7 @@ class TranslatePage(QWidget):
 
         # 下拉框允许收缩，长文案不会把面板撑破
         for cb in (self.service_combo, self.lang_from_combo, self.lang_to_combo,
-                   self.page_combo, self.output_mode_combo):
+                   self.page_combo):
             cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             cb.setMinimumContentsLength(3)
 
@@ -404,19 +396,13 @@ class TranslatePage(QWidget):
 
         out_row = QHBoxLayout()
         out_row.setSpacing(4)
-        self.mono_btn = QPushButton("单语版")
-        self.mono_btn.setEnabled(False)
-        self.mono_btn.clicked.connect(lambda: self.open_output_file("mono"))
-        self.dual_btn = QPushButton("双语版")
-        self.dual_btn.setEnabled(False)
-        self.dual_btn.clicked.connect(lambda: self.open_output_file("dual"))
-        self.side_by_side_btn = QPushButton("并排版")
-        self.side_by_side_btn.setEnabled(False)
-        self.side_by_side_btn.setObjectName("primaryOut")
-        self.side_by_side_btn.clicked.connect(lambda: self.open_output_file("side_by_side"))
+        self.open_output_btn = QPushButton("打开译文")
+        self.open_output_btn.setEnabled(False)
+        self.open_output_btn.setObjectName("primaryOut")
+        self.open_output_btn.clicked.connect(self.open_output_file)
         self.open_folder_btn = QPushButton("文件夹")
         self.open_folder_btn.clicked.connect(self.open_output_folder)
-        for b in (self.mono_btn, self.dual_btn, self.side_by_side_btn, self.open_folder_btn):
+        for b in (self.open_output_btn, self.open_folder_btn):
             out_row.addWidget(b)
         bl.addLayout(out_row)
         left_layout.addWidget(bottom)
@@ -660,7 +646,7 @@ class TranslatePage(QWidget):
     def load_saved_config(self):
         cfg = UserConfigManager.load_config() or {}
         for combo, key in ((self.lang_from_combo, "lang_from"), (self.lang_to_combo, "lang_to"),
-                           (self.page_combo, "page_range"), (self.output_mode_combo, "output_mode")):
+                           (self.page_combo, "page_range")):
             val = cfg.get(key)
             if val:
                 idx = combo.findText(val)
@@ -705,7 +691,6 @@ class TranslatePage(QWidget):
             "lang_from": self.lang_from_combo.currentText(),
             "lang_to": self.lang_to_combo.currentText(),
             "page_range": self.page_combo.currentText(),
-            "output_mode": self.output_mode_combo.currentText(),
             "threads": self.threads_spin.value(),
             "skip_subset_fonts": self.skip_fonts_check.isChecked(),
             "auto_glossary": self.auto_gloss_check.isChecked(),
@@ -723,10 +708,11 @@ class TranslatePage(QWidget):
             "translate_figures": self.translate_figures_check.isChecked(),
             "api_configs": api_configs,
         })
+        cfg.pop("output_mode", None)
         UserConfigManager.save_config(cfg)
 
     def connect_auto_save(self):
-        for w in (self.lang_from_combo, self.lang_to_combo, self.page_combo, self.output_mode_combo):
+        for w in (self.lang_from_combo, self.lang_to_combo, self.page_combo):
             w.currentTextChanged.connect(self.save_current_config)
         for w in (self.skip_fonts_check, self.ignore_cache_check, self.auto_gloss_check,
                   self.auto_open_check, self.chunk_check, self.scan_mode_check,
@@ -823,8 +809,7 @@ class TranslatePage(QWidget):
         self.preview_first_btn.setEnabled(not busy)
         self.cancel_btn.setEnabled(busy)
         if busy:
-            for b in (self.mono_btn, self.dual_btn, self.side_by_side_btn):
-                b.setEnabled(False)
+            self.open_output_btn.setEnabled(False)
 
     def _set_progress_done(self, done: bool):
         self.progress_bar.setProperty("done", bool(done))
@@ -836,7 +821,6 @@ class TranslatePage(QWidget):
             QMessageBox.warning(self, "提示", "请先添加 PDF 文件")
             return
         self.page_combo.setCurrentText("仅首页")
-        self.output_mode_combo.setCurrentText("双语交替")
         self.start_translation()
 
     def start_translation(self):
@@ -887,7 +871,6 @@ class TranslatePage(QWidget):
             "auto_glossary": self.auto_gloss_check.isChecked(),
             "ignore_cache": self.ignore_cache_check.isChecked(),
             "vfont": self.vfont_edit.text().strip(),
-            "output_mode": OUTPUT_MODES[self.output_mode_combo.currentText()],
             "chunk_enabled": self.chunk_check.isChecked(),
             "chunk_size": self.chunk_size_spin.value(),
             "chunk_delay": self.chunk_delay_spin.value(),
@@ -936,17 +919,14 @@ class TranslatePage(QWidget):
 
     def _clear_outputs(self):
         self.output_paths = {}
-        for b in (self.mono_btn, self.dual_btn, self.side_by_side_btn):
-            b.setEnabled(False)
+        self.open_output_btn.setEnabled(False)
         self.progress_bar.setValue(0)
         self._set_progress_done(False)
 
     def _show_outputs(self, result: dict):
         self.output_paths = dict(result or {})
-        labels = {"mono": self.mono_btn, "dual": self.dual_btn, "side_by_side": self.side_by_side_btn}
-        for key, btn in labels.items():
-            p = self.output_paths.get(key)
-            btn.setEnabled(bool(p and os.path.exists(p)))
+        p = self.output_paths.get("mono")
+        self.open_output_btn.setEnabled(bool(p and os.path.exists(p)))
 
     def _on_finished(self, result: dict):
         self._set_busy(False)
@@ -955,11 +935,9 @@ class TranslatePage(QWidget):
         self.status_label.setText("翻译完成")
         self._show_outputs(result)
         if self.auto_open_check.isChecked():
-            for key in ("dual", "mono", "side_by_side"):
-                p = (result or {}).get(key)
-                if p and os.path.exists(p):
-                    QDesktopServices.openUrl(QUrl.fromLocalFile(p))
-                    break
+            p = (result or {}).get("mono")
+            if p and os.path.exists(p):
+                QDesktopServices.openUrl(QUrl.fromLocalFile(p))
 
     def _on_error(self, msg: str):
         self._set_busy(False)
@@ -992,12 +970,12 @@ class TranslatePage(QWidget):
     # ══════════════════════════════════════════════════════════
     #  输出
     # ══════════════════════════════════════════════════════════
-    def open_output_file(self, kind: str):
-        p = self.output_paths.get(kind)
+    def open_output_file(self):
+        p = self.output_paths.get("mono")
         if p and os.path.exists(p):
             QDesktopServices.openUrl(QUrl.fromLocalFile(p))
         else:
-            QMessageBox.information(self, "提示", "这个格式没有生成，可能所选输出模式不包含它")
+            QMessageBox.information(self, "提示", "还没有生成译文")
 
     def open_output_folder(self):
         from ui.translate_worker import OUTPUT_DIR

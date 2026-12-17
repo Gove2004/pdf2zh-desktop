@@ -181,10 +181,6 @@ def stylesheet(base_font: int = _BASE_FONT, dark: bool = False) -> str:
                 padding: {pad_v+1}px {pad_h}px; border-radius: {r}px; border: none; }}
             QPushButton#translateBtn:hover {{ background: {t['accent_hover']}; }}
             QPushButton#translateBtn:disabled {{ background: {t['disabled_bg']}; color: {t['disabled_text']}; }}
-            QPushButton#primaryOut {{ background: {t['accent']}; color: white; font-weight: bold;
-                border: none; border-radius: {r}px; padding: {pad_v+1}px {pad_h}px; }}
-            QPushButton#primaryOut:hover {{ background: {t['accent_hover']}; }}
-            QPushButton#primaryOut:disabled {{ background: {t['disabled_bg']}; color: {t['disabled_text']}; }}
             QLabel#SectionTitle {{ font-size: {f1}px; font-weight: bold; color: {t['text_strong']}; }}
             QLabel#Hint {{ color: {t['muted']}; font-size: {fs}px; }}
             QLabel#StatusLabel {{ color: {t['secondary']}; font-size: {fs}px; }}

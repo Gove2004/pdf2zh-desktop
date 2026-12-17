@@ -2,7 +2,7 @@
 
 A portable Windows desktop app that translates PDF papers into Chinese (or other languages). It bundles an embedded Python 3.12 runtime with a locally modified copy of the [PDFMathTranslate](https://github.com/Byaidu/PDFMathTranslate) library (`core/site-packages/pdf2zh`) and a PyQt5 interface rewritten for this package.
 
-Version: **2.3.47** (single source of truth: `ui/version.py`).
+Version: **2.3.48** (single source of truth: `ui/version.py`).
 
 ## Interface
 
@@ -10,7 +10,7 @@ The window is the single **Translate** page: parameter panel on the left (with a
 
 - Files: pick files / pick a folder / clear, or drop PDFs onto the window.
 - Services: only `Bing`, `Google` and `AI`. `AI` is an OpenAI-compatible endpoint: enter API base URL, key and model right below the selector (no pop-up dialogs, no presets) and they are saved automatically.
-- Languages, page range (all / first page / first 5 pages / custom), output format (translated only / alternating bilingual / side-by-side / all).
+- Languages and page range (all / first page / first 5 pages / custom); output is translated-only (monolingual).
 - Advanced (collapsed by default): open when done, thread count, skip font subsetting, ignore cache, chunked translation, scanned PDF mode, OCR, translate tables, translate figure captions, formula font regex, custom prompt, glossary (editable inline, import/export).
 - Preview: on-demand page rendering with paging, zoom, fit width, thumbnails and full screen.
 
@@ -21,8 +21,6 @@ No keyboard shortcuts, no AI Q&A page and no settings page.
 Written to `pdf2zh_files/` next to the executable:
 
 - `name-mono.pdf` – translated only
-- `name-dual.pdf` – alternating bilingual
-- `name-side_by_side.pdf` – side by side
 
 Translation cache lives in `cache/`, so an interrupted job resumes without paying for the same pages twice.
 

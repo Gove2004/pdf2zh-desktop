@@ -5,14 +5,13 @@
 
     源文件修复/复制 → 版面模型(worker 线程内按需加载) → 网络策略
     → 自动术语提取 → [OCR 扫描件管线 | 普通流水线(可分块)]
-    → 目录页排版还原 → 并排版 → 页码范围裁剪 → 按输出模式清理多余格式
+    → 目录页排版还原 → 页码范围裁剪
 
 对外提供：
     TranslateWorker       单文件翻译线程
     BatchTranslateWorker  批量翻译线程（同线程顺序跑，模型只加载一次）
     get_translator_class  按类名取翻译器
     parse_page_range      解析 "1-5, 8" 这样的页码范围
-    OUTPUT_MODES          可选输出格式
 """
 import asyncio
 import logging
@@ -31,13 +30,6 @@ WORKER_STACK_SIZE = 64 * 1024 * 1024
 
 # 产出目录（相对启动器设置的当前目录，即安装目录）
 OUTPUT_DIR = Path("pdf2zh_files")
-
-OUTPUT_MODES = {
-    "仅翻译版": "mono",
-    "双语交替": "dual",
-    "双语并排": "side_by_side",
-    "全部格式": "all",
-}
 
 _APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSET_DIR = os.path.join(_APP_DIR, "assets")
@@ -92,7 +84,7 @@ def _pick_output_base(output: Path, filename: str, file_path: str) -> str:
     """输出重名时改成 name(1)、name(2)…；判断时看本次会写的全部文件。"""
     if not (output / f"{filename}.pdf").exists() or _same_file(file_path, str(output / f"{filename}.pdf")):
         return filename
-    suffixes = ("", "-mono", "-dual", "-side_by_side")
+    suffixes = ("", "-mono")
     n = 0
     while True:
         base = filename if n == 0 else f"{filename}({n})"
@@ -104,28 +96,6 @@ def _pick_output_base(output: Path, filename: str, file_path: str) -> str:
 def _copy_source(src: str, dst: str) -> None:
     """复制原文到输出目录：只复制内容，不带只读等文件属性。"""
     shutil.copyfile(src, dst)
-
-
-def create_side_by_side_pdf(original_path: str, translated_path: str, output_path: str) -> str:
-    """左右并排：左边原文页，右边译文页。"""
-    doc_o = fitz.open(original_path)
-    doc_t = fitz.open(translated_path)
-    doc_out = fitz.open()
-    try:
-        for i in range(min(len(doc_o), len(doc_t))):
-            ro, rt = doc_o[i].rect, doc_t[i].rect
-            w = ro.width + rt.width
-            h = max(ro.height, rt.height)
-            page = doc_out.new_page(width=w, height=h)
-            page.show_pdf_page(fitz.Rect(0, 0, ro.width, h), doc_o, i)
-            page.show_pdf_page(fitz.Rect(ro.width, 0, w, h), doc_t, i)
-            page.draw_line(fitz.Point(ro.width, 0), fitz.Point(ro.width, h), color=(0.7, 0.7, 0.7), width=1)
-        doc_out.save(output_path, deflate=True, garbage=3)
-    finally:
-        doc_o.close()
-        doc_t.close()
-        doc_out.close()
-    return output_path
 
 
 def _load_model(emit):
@@ -143,17 +113,8 @@ def _load_model(emit):
     return ModelInstance.value
 
 
-def _formats_for(output_mode: str) -> tuple:
-    """输出模式 → (要不要单语, 要不要双语, 要不要并排)。"""
-    if output_mode == "all":
-        return ("mono", "dual", "side_by_side")
-    if output_mode in ("mono", "dual", "side_by_side"):
-        return (output_mode,)
-    return ("dual",)
-
-
 def translate_one(params: dict, emit, cancelled) -> dict:
-    """翻译单个文件。返回 {"mono": path, "dual": path, "side_by_side": path}（空串表示未产出）。
+    """翻译单个文件，只产出纯译文单语版。返回 {"mono": path}。
 
     emit(percent, desc) 用于上报进度；cancelled() 返回是否已请求取消。
     """
@@ -166,8 +127,6 @@ def translate_one(params: dict, emit, cancelled) -> dict:
     lang_to = params["lang_to"]
     envs = params.get("envs") or {}
     pages = params.get("pages")
-    out_mode = params.get("output_mode", "dual")
-    formats = _formats_for(out_mode)
     output = Path(params.get("output_dir") or OUTPUT_DIR)
     output.mkdir(parents=True, exist_ok=True)
 
@@ -195,7 +154,6 @@ def translate_one(params: dict, emit, cancelled) -> dict:
 
     file_mono = output / f"{base}-mono.pdf"
     file_dual = output / f"{base}-dual.pdf"
-    file_sbs = output / f"{base}-side_by_side.pdf"
 
     def on_progress(t):
         if cancelled():
@@ -220,16 +178,13 @@ def translate_one(params: dict, emit, cancelled) -> dict:
         ).translate()
         if cancelled():
             raise asyncio.CancelledError()
-        sbs_p = ""
-        if "side_by_side" in formats and os.path.exists(mono_p):
-            sbs_p = str(file_sbs)
-            create_side_by_side_pdf(str(file_raw), mono_p, sbs_p)
+        if dual_p and os.path.exists(dual_p) and os.path.abspath(dual_p) != os.path.abspath(mono_p):
+            try:
+                os.remove(dual_p)
+            except OSError:
+                pass
         emit(100, "翻译完成")
-        return {
-            "mono": mono_p if "mono" in formats or "side_by_side" in formats else "",
-            "dual": dual_p if "dual" in formats else "",
-            "side_by_side": sbs_p if "side_by_side" in formats else "",
-        }
+        return {"mono": mono_p}
 
     from pdf2zh.high_level import translate
     
@@ -307,7 +262,7 @@ def translate_one(params: dict, emit, cancelled) -> dict:
     if net_state is not None and net_state.mostly_failed:
         raise RuntimeError(net_state.network_failure_message)
 
-    if not file_mono.exists() or not file_dual.exists():
+    if not file_mono.exists():
         raise RuntimeError("翻译完成但未生成输出文件")
 
     # ── 目录页排版还原 ──
@@ -318,52 +273,35 @@ def translate_one(params: dict, emit, cancelled) -> dict:
                   translator=None, asset_dir=ASSET_DIR)._ocr_font_bytes()
         tr = translator_cls(lang_in=lang_from, lang_out=lang_to, model="", envs=envs)
         fixed = 0
-        for p, is_dual in ((file_mono, False), (file_dual, True)):
-            if p.exists():
-                fixed += fix_toc_pages(str(file_raw), str(p), translator=tr, font_bytes=fb,
-                                       dual=is_dual, pages=pages,
-                                       status_cb=lambda m: emit(93, m))
+        if file_mono.exists():
+            fixed = fix_toc_pages(str(file_raw), str(file_mono), translator=tr, font_bytes=fb,
+                                  dual=False, pages=pages,
+                                  status_cb=lambda m: emit(93, m))
         if fixed:
             emit(94, f"目录页排版已还原（{fixed} 页）")
     except Exception:
         pass
 
-    # ── 并排版（只在所选格式需要时拼）──
-    sbs_path = ""
-    if "side_by_side" in formats:
-        emit(96, "正在生成双语并排版…")
-        try:
-            create_side_by_side_pdf(str(file_raw), str(file_mono), str(file_sbs))
-            sbs_path = str(file_sbs)
-        except Exception as e:
-            logging.warning(f"并排版生成失败: {e}")
-
     # ── 页码范围裁剪（pdf2zh 只翻选中页但输出整篇）──
     if pages:
         try:
-            for p, kind in ((str(file_mono), "mono"), (str(file_dual), "dual"), (sbs_path, "side_by_side")):
-                if p and os.path.exists(p):
-                    crop_to_pages(p, pages, kind)
+            if os.path.exists(str(file_mono)):
+                crop_to_pages(str(file_mono), pages, "mono")
         except Exception as e:
             logging.warning(f"页码裁剪跳过: {e}")
 
-    # ── 按输出模式删掉不要的格式 ──
-    mono_out = str(file_mono) if "mono" in formats else ""
-    dual_out = str(file_dual) if "dual" in formats else ""
-    if "all" not in formats:
-        for p, fmt in ((str(file_mono), "mono"), (str(file_dual), "dual")):
-            if fmt not in formats and os.path.exists(p):
-                try:
-                    os.remove(p)
-                except OSError:
-                    pass
+    # ── 只保留单语版，删掉 pdf2zh 顺带产出的双语版 ──
+    if file_dual.exists():
+        try:
+            os.remove(file_dual)
+        except OSError:
+            pass
 
     if net_state is not None and getattr(net_state, "failed_count", 0):
         emit(100, f"翻译完成（{net_state.failed_count} 段失败已保留原文）")
     else:
         emit(100, "翻译完成")
-    return {"mono": mono_out, "dual": dual_out, "side_by_side": sbs_path}
-
+    return {"mono": str(file_mono)}
 
 def _raise_for_net(worker, e):
     """把异常翻译成用户能看懂的错误信息。"""
@@ -388,7 +326,7 @@ class TranslateWorker(QThread):
     """单文件翻译线程。"""
 
     progress = pyqtSignal(int, str)     # 百分比, 描述
-    finished = pyqtSignal(dict)         # {"mono","dual","side_by_side"}
+    finished = pyqtSignal(dict)         # {"mono": 输出路径}
     error = pyqtSignal(str)
 
     def __init__(self, params: dict, parent=None):
