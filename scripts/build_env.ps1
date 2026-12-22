@@ -81,6 +81,18 @@ if ($SkipInstall) {
     Write-Host "requirements.txt 共 $pins 个锁定包，已安装到 $SiteDir"
 }
 
+# ---------- 2.5 本地补丁版 pdf2zh（requirements 不含，必须从 vendor 同步）----------
+$VendorPkg = Join-Path $ProjectDir "vendor\pdf2zh"
+if (-not (Test-Path -LiteralPath $VendorPkg)) {
+    throw "缺少 vendor\pdf2zh：本地补丁版 pdf2zh 必须随仓库提交并同步到 core\site-packages"
+}
+Write-Step "同步本地补丁版 pdf2zh 到 $SiteDir"
+$DestPkg = Join-Path $SiteDir "pdf2zh"
+if (Test-Path -LiteralPath $DestPkg) { Remove-Item -LiteralPath $DestPkg -Recurse -Force }
+Copy-Item -LiteralPath $VendorPkg -Destination $DestPkg -Recurse -Force
+& $EmbeddedPy -c "import pdf2zh.high_level, pdf2zh.translator, pdf2zh.net_policy; print('pdf2zh import ok')"
+if ($LASTEXITCODE -ne 0) { throw "本地补丁版 pdf2zh 导入冒烟失败" }
+
 # ---------- 3. config\app.json ----------
 Write-Step "生成 config\app.json"
 $gen = Join-Path $ProjectDir "scripts\gen_app_json.py"

@@ -1,6 +1,8 @@
 # pdf2zh 桌面版顶层依赖（不锁版本）。
 # 锁定到具体版本的结果见 requirements.txt，安装脚本是 scripts/build_env.ps1。
 # 新增依赖：先加到这里，再用有 pip 的 Python 重新生成 requirements.txt（见 scripts/build_env.ps1 头部说明）。
+# 注意：本地补丁版 pdf2zh 不在本清单中，由仓库 vendor/pdf2zh 提供；
+# 构建脚本（scripts/build_env.ps1、scripts/build_macos.sh）会在 pip 安装后同步到 site-packages。
 
 # 界面
 PyQt5

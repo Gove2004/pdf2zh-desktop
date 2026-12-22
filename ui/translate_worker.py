@@ -15,7 +15,9 @@
 import asyncio
 import logging
 import os
+import re
 import shutil
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -23,15 +25,18 @@ from pathlib import Path
 import fitz  # PyMuPDF
 from PyQt5.QtCore import QThread, pyqtSignal
 
+import app_paths
+
 # 工作线程栈大小：翻译大文档时 PDF 解析递归较深，子线程默认栈（约 1MB）余量不足。
 # 栈是虚拟地址预留，不实际占用物理内存。
 WORKER_STACK_SIZE = 64 * 1024 * 1024
 
-# 产出目录（相对启动器设置的当前目录，即安装目录）
-OUTPUT_DIR = Path("pdf2zh_files")
+# 默认产出目录（Windows 便携目录可写时仍是程序目录/pdf2zh_files；
+# macOS 或只读安装目录回退到用户数据目录）
+OUTPUT_DIR = Path(app_paths.output_dir())
+ASSET_DIR = str(app_paths.asset_dir())
 
-_APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ASSET_DIR = os.path.join(_APP_DIR, "assets")
+_log = logging.getLogger("pdf2zh.session")
 
 
 class LayoutModelError(RuntimeError):
@@ -57,19 +62,36 @@ def get_translator_class(name: str):
         return None
 
 
-def parse_page_range(text: str):
-    """解析 "1-5, 8, 10-12" → 0 起始的页码列表。"""
-    pages = []
-    for part in (text or "").split(","):
-        part = part.strip()
+def parse_page_range(text: str, page_count: int | None = None):
+    """解析 "1-5, 8, 10-12" → 0 起始页码列表。
+
+    非法格式、0/负数、终点小于起点、超过文档页数都抛 ValueError，禁止静默回退到全文。
+    """
+    text = (text or "").strip()
+    if not text:
+        return []
+    pages = set()
+    for raw in text.replace("，", ",").split(","):
+        part = raw.strip()
         if not part:
             continue
-        if "-" in part:
-            start, end = part.split("-", 1)
-            pages.extend(range(int(start.strip()) - 1, int(end.strip())))
-        else:
-            pages.append(int(part) - 1)
-    return sorted({p for p in pages if p >= 0})
+        m = re.fullmatch(r"(\d+)\s*(?:-\s*(\d+))?", part)
+        if not m:
+            raise ValueError(f"页码范围格式不正确：{part}")
+        start = int(m.group(1))
+        end = int(m.group(2) or start)
+        if start < 1 or end < start:
+            raise ValueError(f"页码范围应从 1 开始且终点不小于起点：{part}")
+        if end - start > 100000:
+            raise ValueError("页码范围过大")
+        pages.update(range(start - 1, end))
+    if page_count is not None:
+        bad = [p + 1 for p in sorted(pages) if p >= page_count]
+        if bad:
+            shown = "、".join(str(b) for b in bad[:5])
+            more = " 等" if len(bad) > 5 else ""
+            raise ValueError(f"页码超出范围：PDF 共 {page_count} 页，无效页码：{shown}{more}")
+    return sorted(pages)
 
 
 def _same_file(a: str, b: str) -> bool:
@@ -112,10 +134,11 @@ def _load_model(emit):
     return ModelInstance.value
 
 
-def translate_one(params: dict, emit, cancelled) -> dict:
+def translate_one(params: dict, emit, cancelled, net_state_cb=None) -> dict:
     """翻译单个文件，只产出纯译文单语版。返回 {"mono": path}。
 
-    emit(percent, desc) 用于上报进度；cancelled() 返回是否已请求取消。
+    emit(percent, desc) 用于上报进度；cancelled() 返回是否已请求取消；
+    net_state_cb(state) 供 worker 在异常时读取真实的网络错误状态。
     """
     from pdf2zh import net_policy
     from pdf2zh.output_util import ensure_resaveable_pdf, crop_to_pages
@@ -126,21 +149,52 @@ def translate_one(params: dict, emit, cancelled) -> dict:
     lang_to = params["lang_to"]
     envs = params.get("envs") or {}
     pages = params.get("pages")
-    output = Path(params.get("output_dir") or OUTPUT_DIR)
+    output = Path(params.get("output_dir") or app_paths.output_dir())
     output.mkdir(parents=True, exist_ok=True)
+    started_at = time.monotonic()
+    _log.info(
+        "翻译开始：文件=%s，服务=%s，语言=%s→%s，页数=%s，线程=%s，OCR=%s，分块=%s/%s",
+        os.path.basename(file_path), getattr(translator_cls, "name", ""),
+        lang_from, lang_to,
+        "全部" if pages is None else pages,
+        params.get("threads", 4),
+        bool(params.get("ocr_mode")),
+        bool(params.get("chunk_enabled")), params.get("chunk_size", 50),
+    )
 
     cancellation_event = asyncio.Event()
     if cancelled():
         cancellation_event.set()
 
-    net_state = None
     try:
-        net_state = net_policy.install(cancellation_event=cancellation_event,
-                                       service=getattr(translator_cls, "name", ""))
+        net_state = net_policy.install(
+            cancellation_event=cancellation_event,
+            service=getattr(translator_cls, "name", ""),
+            cancel_check=cancelled,
+        )
     except Exception as e:
-        logging.warning(f"[net_policy] 未启用: {e}")
+        raise RuntimeError(f"翻译网络策略初始化失败：{e}") from e
+    if net_state_cb is not None:
+        net_state_cb(net_state)
+
+    # 核心入口也校验加密/损坏文件，避免绕过界面时静默产出空白译文
+    try:
+        _src_doc = fitz.open(file_path)
+        try:
+            if _src_doc.is_encrypted:
+                raise RuntimeError("PDF 文件已加密，无法翻译")
+            if _src_doc.page_count < 1:
+                raise RuntimeError("PDF 文件没有可翻译的页面")
+        finally:
+            _src_doc.close()
+    except RuntimeError:
+        raise
+    except Exception as e:
+        raise RuntimeError(f"PDF 文件可能已损坏：{e}") from e
 
     model = _load_model(emit)
+    if cancelled():
+        raise asyncio.CancelledError()
     emit(0, "AI 布局检测已启用")
 
     filename = os.path.splitext(os.path.basename(file_path))[0]
@@ -173,15 +227,23 @@ def translate_one(params: dict, emit, cancelled) -> dict:
             lang_out=lang_to, translator=tr_inst, layout_model=model,
             status_cb=lambda m: emit(0, m),
             progress_cb=lambda c, t: emit(int(c / t * 100) if t else 0, f"扫描件翻译… {c}/{t}"),
-            is_cancelled=cancelled, asset_dir=ASSET_DIR,
+            is_cancelled=cancelled, asset_dir=ASSET_DIR, lang_in=lang_from,
         ).translate()
         if cancelled():
             raise asyncio.CancelledError()
+        if net_state.aborted:
+            raise RuntimeError(net_state.abort_reason or "翻译服务返回永久性错误")
+        if net_state.mostly_failed:
+            raise RuntimeError(net_state.network_failure_message)
         if dual_p and os.path.exists(dual_p) and os.path.abspath(dual_p) != os.path.abspath(mono_p):
             try:
                 os.remove(dual_p)
             except OSError:
                 pass
+        if not mono_p or not os.path.exists(mono_p):
+            raise RuntimeError("翻译完成但未生成输出文件")
+        _log.info("OCR 翻译完成：%s，耗时 %.1fs，失败段=%d",
+                  os.path.basename(mono_p), time.monotonic() - started_at, net_state.failed_count)
         emit(100, "翻译完成")
         return {"mono": mono_p}
 
@@ -206,59 +268,46 @@ def translate_one(params: dict, emit, cancelled) -> dict:
         "translate_tables": params.get("translate_tables", False),
         "translate_figures": params.get("translate_figures", False),
         "glossary": params.get("glossary") or {},
+        "chunk_size": 0,
+        "chunk_delay": 0,
     }
 
     # 自动术语：翻译前通读全文抽样，抽出对照表与手工术语库合并（手工优先）
     if params.get("auto_glossary"):
+        if cancelled():
+            raise asyncio.CancelledError()
         try:
             from pdf2zh import auto_glossary as _ag
             inst = translator_cls(lang_in=lang_from, lang_out=lang_to, model="", envs=envs)
             doc = fitz.open(str(file_raw))
-            auto = _ag.extract(doc, inst, lang_from, lang_to,
-                               status_cb=lambda m: emit(0, m))
-            doc.close()
-            if auto:
-                base_param["glossary"] = _ag.merge(auto, params.get("glossary") or {})
-        except Exception as e:
-            logging.warning(f"自动术语提取跳过: {e}")
-
-    # ── 翻译主体：分块（仅全部页面时）或一次性 ──
-    chunk_enabled = params.get("chunk_enabled", False)
-    chunk_size = max(1, int(params.get("chunk_size", 50)))
-    chunk_delay = max(0, int(params.get("chunk_delay", 10)))
-    if chunk_enabled and pages is None:
-        doc = fitz.open(str(file_raw))
-        total_pages = len(doc)
-        doc.close()
-        num_chunks = (total_pages + chunk_size - 1) // chunk_size
-        for idx in range(num_chunks):
+            try:
+                auto = _ag.extract(doc, inst, lang_from, lang_to,
+                                   status_cb=lambda m: emit(0, m))
+            finally:
+                doc.close()
             if cancelled():
                 raise asyncio.CancelledError()
-            start = idx * chunk_size
-            end = min(start + chunk_size, total_pages)
-            emit(int(idx / num_chunks * 100), f"分块翻译 {idx + 1}/{num_chunks}（第 {start + 1}-{end} 页）")
-            base_param["pages"] = list(range(start, end))
-            translate(**base_param)
-            if chunk_delay and idx < num_chunks - 1 and not cancelled():
-                for sec in range(chunk_delay, 0, -1):
-                    if cancelled():
-                        break
-                    emit(int((idx + 1) / num_chunks * 100), f"暂停 {sec} 秒，避免限流…")
-                    time.sleep(1)
-        if cancelled():
-            raise asyncio.CancelledError()
-        emit(95, "正在合成完整输出…")
-        base_param["pages"] = None
-        translate(**base_param)
-    else:
-        base_param["pages"] = pages
-        translate(**base_param)
+            if auto:
+                base_param["glossary"] = _ag.merge(auto, params.get("glossary") or {})
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            _log.warning("自动术语提取跳过: %s", e)
+
+    # ── 翻译主体：在单次解析/渲染流程内分块暂停（不再每块重解析整篇）──
+    if params.get("chunk_enabled"):
+        base_param["chunk_size"] = max(1, int(params.get("chunk_size", 50)))
+        base_param["chunk_delay"] = max(0, int(params.get("chunk_delay", 10)))
+    base_param["pages"] = pages
+    translate(**base_param)
 
     if cancelled():
         raise asyncio.CancelledError()
+    if net_state.aborted:
+        raise RuntimeError(net_state.abort_reason or "翻译服务返回永久性错误")
 
     # 大面积段落失败（服务不通/Key 失效）→ 绝不能当成功交付
-    if net_state is not None and net_state.mostly_failed:
+    if net_state.mostly_failed:
         raise RuntimeError(net_state.network_failure_message)
 
     if not file_mono.exists():
@@ -278,8 +327,8 @@ def translate_one(params: dict, emit, cancelled) -> dict:
                                   status_cb=lambda m: emit(93, m))
         if fixed:
             emit(94, f"目录页排版已还原（{fixed} 页）")
-    except Exception:
-        pass
+    except Exception as e:
+        _log.warning("目录页排版还原跳过：%s", e)
 
     # ── 页码范围裁剪（pdf2zh 只翻选中页但输出整篇）──
     if pages:
@@ -287,7 +336,7 @@ def translate_one(params: dict, emit, cancelled) -> dict:
             if os.path.exists(str(file_mono)):
                 crop_to_pages(str(file_mono), pages, "mono")
         except Exception as e:
-            logging.warning(f"页码裁剪跳过: {e}")
+            _log.warning("页码裁剪跳过: %s", e)
 
     # ── 只保留单语版，删掉 pdf2zh 顺带产出的双语版 ──
     if file_dual.exists():
@@ -296,16 +345,24 @@ def translate_one(params: dict, emit, cancelled) -> dict:
         except OSError:
             pass
 
-    if net_state is not None and getattr(net_state, "failed_count", 0):
+    if net_state.aborted:
+        raise RuntimeError(net_state.abort_reason or "翻译服务返回永久性错误")
+    if net_state.mostly_failed:
+        raise RuntimeError(net_state.network_failure_message)
+
+    _log.info("翻译完成：%s，耗时 %.1fs，失败段=%d，告警=%d",
+              os.path.basename(str(file_mono)), time.monotonic() - started_at,
+              net_state.failed_count, len(net_state.warnings))
+    if net_state.failed_count:
         emit(100, f"翻译完成（{net_state.failed_count} 段失败已保留原文）")
     else:
         emit(100, "翻译完成")
     return {"mono": str(file_mono)}
 
 def _raise_for_net(worker, e):
-    """把异常翻译成用户能看懂的错误信息。"""
+    """把异常翻译成用户能看懂的错误信息（完整堆栈只写日志，不塞进弹窗）。"""
+    ns = getattr(worker, "_net_state", None)
     if isinstance(e, (asyncio.CancelledError, KeyboardInterrupt)):
-        ns = getattr(worker, "_net_state", None)
         return ns.abort_reason if (ns is not None and getattr(ns, "aborted", False)) else "已取消"
     if isinstance(e, LayoutModelError):
         return str(e)
@@ -315,10 +372,11 @@ def _raise_for_net(worker, e):
             return str(e)
     except Exception:
         pass
-    ns = getattr(worker, "_net_state", None)
     if ns is not None and getattr(ns, "aborted", False):
         return ns.abort_reason
-    return f"{e}\n\n{traceback.format_exc()[-800:]}"
+    if isinstance(e, RuntimeError) and not os.environ.get("PDF2ZH_DEBUG_TRACEBACK"):
+        return str(e)
+    return f"{type(e).__name__}: {e}"
 
 
 class TranslateWorker(QThread):
@@ -326,6 +384,7 @@ class TranslateWorker(QThread):
 
     progress = pyqtSignal(int, str)     # 百分比, 描述
     finished = pyqtSignal(dict)         # {"mono": 输出路径}
+    canceled = pyqtSignal()             # 用户主动取消（不是错误）
     error = pyqtSignal(str)
 
     def __init__(self, params: dict, parent=None):
@@ -333,16 +392,47 @@ class TranslateWorker(QThread):
         self.setStackSize(WORKER_STACK_SIZE)
         self.params = params
         self.cancelled = False
+        self._cancel_event = threading.Event()
+        self._net_state = None
 
     def cancel(self):
+        self._cancel_event.set()
         self.cancelled = True
+
+    def _is_cancelled(self) -> bool:
+        return self._cancel_event.is_set() or self.cancelled
+
+    def _set_net_state(self, state):
+        self._net_state = state
 
     def run(self):
         try:
-            out = translate_one(self.params, self.progress.emit, lambda: self.cancelled)
+            out = translate_one(
+                self.params, self.progress.emit, self._is_cancelled,
+                net_state_cb=self._set_net_state,
+            )
             self.finished.emit(out)
+        except (asyncio.CancelledError, KeyboardInterrupt):
+            self._handle_cancel()
+        except SystemExit:
+            msg = "模型加载进程异常退出"
+            _log.error("翻译失败：%s\n%s", msg, traceback.format_exc())
+            self.error.emit(msg)
         except BaseException as e:  # noqa: BLE001 - 线程里必须兜住所有异常
-            if isinstance(e, SystemExit):
-                e = RuntimeError("模型加载进程异常退出")
-            self.error.emit(_raise_for_net(self, e))
+            if isinstance(e, asyncio.CancelledError):
+                self._handle_cancel()
+                return
+            msg = _raise_for_net(self, e)
+            _log.error("翻译失败：%s", msg, exc_info=True)
+            self.error.emit(msg)
+
+    def _handle_cancel(self):
+        ns = self._net_state
+        if ns is not None and getattr(ns, "aborted", False):
+            reason = ns.abort_reason or "翻译服务返回永久性错误"
+            _log.error("翻译因永久性错误中止：%s", reason)
+            self.error.emit(reason)
+        else:
+            _log.info("用户取消翻译")
+            self.canceled.emit()
 

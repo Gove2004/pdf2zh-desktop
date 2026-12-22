@@ -1,12 +1,16 @@
 # -*- coding: utf-8 -*-
 """主窗口：直接铺翻译页（参数面板 + PDF 预览），主题切换按钮在参数面板底部。"""
+import logging
 import os
 import sys
 
 from PyQt5.QtCore import QTimer
 from PyQt5.QtGui import QIcon
-from PyQt5.QtWidgets import QMainWindow
+from PyQt5.QtWidgets import QMainWindow, QMessageBox
 
+logger = logging.getLogger(__name__)
+
+import app_paths
 from ui import theme
 from ui.config import UserConfigManager
 from ui.version import APP_NAME
@@ -30,11 +34,10 @@ class MainWindow(QMainWindow):
         self._apply_theme(self.is_dark, persist=False)
 
     def _set_window_icon(self):
-        base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         for name in ("app_icon.png", "icon.png"):
-            p = os.path.join(base, "assets", name)
-            if os.path.exists(p):
-                self.setWindowIcon(QIcon(p))
+            p = app_paths.resource_path("assets", name)
+            if p.exists():
+                self.setWindowIcon(QIcon(str(p)))
                 break
 
     def setup_ui(self):
@@ -56,8 +59,7 @@ class MainWindow(QMainWindow):
         self.translate_page.theme_btn.setText("白天" if self.is_dark else "夜晚")
         self._apply_native_titlebar()
         if persist:
-            cfg["dark_mode"] = self.is_dark
-            UserConfigManager.save_config(cfg)
+            UserConfigManager.update_config(lambda cfg: cfg.__setitem__("dark_mode", self.is_dark))
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -80,12 +82,20 @@ class MainWindow(QMainWindow):
                         hwnd, attr, ctypes.byref(value), ctypes.sizeof(value)) == 0:
                     break
             ctypes.windll.user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0004)
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("深色标题栏设置跳过：%s", e)
 
     def closeEvent(self, event):
         try:
+            if self.translate_page.is_busy():
+                reply = QMessageBox.question(
+                    self, "退出确认", "当前翻译尚未完成，确定要结束翻译并退出吗？",
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+                )
+                if reply != QMessageBox.Yes:
+                    event.ignore()
+                    return
             self.translate_page.shutdown()
         except Exception:
-            pass
+            logger.exception("关闭窗口清理失败")
         super().closeEvent(event)

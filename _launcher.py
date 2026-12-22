@@ -8,22 +8,56 @@ onnxruntime 与 AI 版面模型的加载都在翻译 worker 线程里按需进�
 """
 import sys
 import os
+import logging
 import traceback
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from datetime import datetime
 
-APP_DIR = Path(__file__).parent
+APP_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP_DIR))   # python312._pth 只含 runtime 与 site-packages，这里补上安装目录（ui 包所在位置）
 
-# pythonw.exe 没有控制台，sys.stdout/stderr 为 None，tqdm 等库写入时会崩溃
-if sys.stdout is None:
-    sys.stdout = open(os.devnull, "w", encoding="utf-8")
-if sys.stderr is None:
-    sys.stderr = open(os.devnull, "w", encoding="utf-8")
+import app_paths  # noqa: E402
 
-LOG_DIR = APP_DIR / "logs"
-LOG_DIR.mkdir(exist_ok=True)
+LOG_DIR = app_paths.logs_dir()
+# 只保留最近 10 份启动日志，避免无限堆积
+try:
+    _old_logs = sorted(LOG_DIR.glob("startup_*.log"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for _p in _old_logs[10:]:
+        try:
+            _p.unlink()
+        except OSError:
+            pass
+except Exception:
+    pass
 LOG_FILE = LOG_DIR / f"startup_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+APP_LOG = LOG_DIR / "app.log"
+
+# pythonw.exe 没有控制台，sys.stdout/stderr 为 None，tqdm 等库写入时会崩溃。
+# 同时把 Python 层 stdout/stderr 写到 app.log，避免翻译过程日志丢失。
+_stdout_stream = None
+try:
+    _stdout_stream = open(APP_LOG, "a", encoding="utf-8", buffering=1)
+except Exception:
+    _stdout_stream = open(os.devnull, "w", encoding="utf-8")
+if sys.stdout is None:
+    sys.stdout = _stdout_stream
+if sys.stderr is None:
+    sys.stderr = _stdout_stream
+
+try:
+    _root_logger = logging.getLogger()
+    if not _root_logger.handlers:
+        _handler = RotatingFileHandler(
+            str(APP_LOG), maxBytes=2 * 1024 * 1024, backupCount=3, encoding="utf-8"
+        )
+        _handler.setFormatter(logging.Formatter(
+            "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+        ))
+        _root_logger.addHandler(_handler)
+        _root_logger.setLevel(logging.INFO)
+except Exception:
+    pass
 
 
 def log(msg: str):
@@ -44,8 +78,16 @@ def show_error_dialog(title: str, message: str):
         msg_box.exec_()
     except Exception:
         try:
-            import ctypes
-            ctypes.windll.user32.MessageBoxW(0, f"{message}\n\n日志文件: {LOG_FILE}", title, 0x10)
+            if sys.platform == "win32":
+                import ctypes
+                ctypes.windll.user32.MessageBoxW(0, f"{message}\n\n日志文件: {LOG_FILE}", title, 0x10)
+            elif sys.platform == "darwin":
+                import subprocess
+                safe_msg = message.replace('"', "'")[:500]
+                subprocess.run(
+                    ["osascript", "-e", f'display alert "{title}" message "{safe_msg}" as critical'],
+                    check=False, timeout=10,
+                )
         except Exception:
             pass
 
@@ -72,7 +114,11 @@ def setup_native_dll_dirs():
 
     crt_dir = os.path.join(app_dir, "core", "site-packages", "pikepdf")
     try:
-        for dll in ("msvcp140.dll", "msvcp140_1.dll"):
+        for dll in (
+            "concrt140.dll", "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll",
+            "msvcp140_atomic_wait.dll", "msvcp140_codecvt_ids.dll",
+            "vcruntime140.dll", "vcruntime140_1.dll",
+        ):
             p = os.path.join(crt_dir, dll)
             if os.path.isfile(p):
                 ctypes.WinDLL(os.path.abspath(p))
@@ -84,7 +130,15 @@ def setup_native_dll_dirs():
 def main():
     log("=== pdf2zh 桌面版启动 ===")
     log(f"Python: {sys.version}")
+    log(f"程序目录: {APP_DIR}")
     log(f"工作目录: {os.getcwd()}")
+    log(f"日志目录: {LOG_DIR}")
+    log(f"输出目录: {app_paths.output_dir()}")
+    try:
+        from ui.version import APP_VERSION
+        log(f"版本: {APP_VERSION}")
+    except Exception:
+        pass
 
     # Windows 发行包：Qt 插件在自带 site-packages 里；macOS 的 .app 由 PyInstaller 自己管理插件路径，不要覆盖
     qt_plugin_path = APP_DIR / "core" / "site-packages" / "PyQt5" / "Qt5" / "plugins"

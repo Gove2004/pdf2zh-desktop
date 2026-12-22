@@ -24,24 +24,35 @@ for pkg in [
     try:
         _bundles.append(collect_all(pkg))
     except Exception:
+        if pkg == "pdf2zh":
+            raise RuntimeError(
+                "找不到本地补丁版 pdf2zh：请确认已提交 vendor/pdf2zh 且构建脚本已同步到 site-packages"
+            )
         _bundles.append(([], [], []))
 
 datas = sum((b[0] for b in _bundles), [])
 binaries = sum((b[1] for b in _bundles), [])
 hiddenimports = sum((b[2] for b in _bundles), [])
 
+_extra_datas = [
+    (os.path.join(project_dir, "assets"), "assets"),
+    (os.path.join(project_dir, "ui"), "ui"),
+]
+_app_json = os.path.join(project_dir, "config", "app.json")
+if os.path.exists(_app_json):
+    _extra_datas.append((_app_json, "config"))
+
 a = Analysis(
     [os.path.join(project_dir, "_launcher.py")],
     pathex=[project_dir],
     binaries=binaries,
-    datas=[
-        (os.path.join(project_dir, "assets"), "assets"),
-        (os.path.join(project_dir, "ui"), "ui"),
-    ] + datas,
+    datas=_extra_datas + datas,
     hiddenimports=[
         # 本项目
+        "app_paths",
         "ui", "ui.app", "ui.main_window", "ui.theme", "ui.config", "ui.version",
-        "ui.translate_worker", "ui.pages", "ui.pages.preview", "ui.pages.translate_page",
+        "ui.services", "ui.glossary", "ui.translate_worker", "ui.pages",
+        "ui.pages.preview", "ui.pages.service_panel", "ui.pages.translate_page",
         # 界面框架
         "PyQt5", "PyQt5.QtWidgets", "PyQt5.QtCore", "PyQt5.QtGui", "PyQt5.QtNetwork", "PyQt5.sip",
         # 内置 pdf2zh

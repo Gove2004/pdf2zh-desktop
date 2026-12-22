@@ -18,8 +18,8 @@ LIGHT = {
     "control_border": "#d0d5dd",
     "text": "#333333",
     "text_strong": "#1d2129",
-    "secondary": "#666666",
-    "muted": "#999999",
+    "secondary": "#595959",
+    "muted": "#767676",
     "accent": "#4169E1",
     "accent_strong": "#165DFF",
     "accent_hover": "#0E42D2",
@@ -46,8 +46,8 @@ DARK = {
     "control_border": "#3d4148",
     "text": "#e3e5ea",
     "text_strong": "#f2f3f5",
-    "secondary": "#a3a7ae",
-    "muted": "#7d828a",
+    "secondary": "#b0b5bd",
+    "muted": "#989ea8",
     "accent": "#7aa2ff",
     "accent_strong": "#4c8dff",
     "accent_hover": "#3f7ae8",
@@ -128,12 +128,14 @@ def stylesheet(base_font: int = _BASE_FONT, dark: bool = False) -> str:
             QPushButton {{ border: {bw}px solid {t['control_border']}; border-radius: {r}px; padding: {pad_v}px {pad_h}px;
                 background: {t['surface']}; color: {t['text']}; }}
             QPushButton:hover {{ background: {t['hover']}; border-color: {t['accent']}; }}
+            QPushButton:focus {{ border: {max(1, bw+1)}px solid {t['accent']}; }}
             QPushButton:pressed {{ background: {t['pressed']}; }}
             QPushButton:checked {{ background: {t['selection']}; border-color: {t['accent']}; color: {t['accent']}; }}
             QPushButton:disabled {{ background: {t['disabled_bg']}; color: {t['disabled_text']}; border-color: {t['border']}; }}
             QComboBox {{ border: {bw}px solid {t['control_border']}; border-radius: {r}px; padding: {pad_v}px {pad_h}px;
                 background: {t['surface']}; color: {t['text']}; }}
             QComboBox:hover {{ border-color: {t['accent']}; }}
+            QComboBox:focus {{ border: {max(1, bw+1)}px solid {t['accent']}; }}
             QComboBox::drop-down {{ border: none; width: {f+6}px; }}
             QComboBox QAbstractItemView {{ border: {bw}px solid {t['control_border']}; border-radius: {r}px;
                 background: {t['surface']}; color: {t['text']}; outline: none;

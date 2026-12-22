@@ -1,0 +1,229 @@
+import abc
+import os
+import os.path
+import sys
+from pathlib import Path
+
+import cv2
+import numpy as np
+import ast
+from babeldoc.assets.assets import get_doclayout_onnx_model_path
+
+try:
+    import onnx
+    import onnxruntime
+except ImportError as e:
+    if "DLL load failed" in str(e):
+        raise OSError(
+            "Microsoft Visual C++ Redistributable is not installed. "
+            "Download it at https://aka.ms/vs/17/release/vc_redist.x64.exe"
+        ) from e
+    raise
+
+from huggingface_hub import hf_hub_download
+
+from pdf2zh.config import ConfigManager
+
+
+def _bundled_model_path():
+    """安装包/打包后的 assets/doclayout_yolo.onnx。兼容 PyInstaller 与开发树。"""
+    roots = []
+    env_dir = os.environ.get("PDF2ZH_RESOURCE_DIR")
+    if env_dir:
+        roots.append(Path(env_dir))
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        m = Path(meipass)
+        roots.extend([m, m / "Resources", m.parent / "Resources", m.parent])
+    base = Path(os.path.abspath(__file__)).parent
+    roots.extend([base, *[base / ".." for _ in range(4)]])
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(os.path.abspath(sys.executable)).parent
+        roots.extend([exe_dir, exe_dir / "Resources", exe_dir / "_internal", exe_dir.parent])
+    seen = set()
+    for root in roots:
+        try:
+            p = (root / "assets" / "doclayout_yolo.onnx").resolve()
+        except OSError:
+            continue
+        if str(p) in seen:
+            continue
+        seen.add(str(p))
+        if p.is_file() and p.stat().st_size > 1_000_000:
+            return str(p)
+    return None
+
+
+class DocLayoutModel(abc.ABC):
+    @staticmethod
+    def load_onnx():
+        model = OnnxModel.from_pretrained()
+        return model
+
+    @staticmethod
+    def load_available():
+        return DocLayoutModel.load_onnx()
+
+    @property
+    @abc.abstractmethod
+    def stride(self) -> int:
+        """Stride of the model input."""
+        pass
+
+    @abc.abstractmethod
+    def predict(self, image, imgsz=1024, **kwargs) -> list:
+        """
+        Predict the layout of a document page.
+
+        Args:
+            image: The image of the document page.
+            imgsz: Resize the image to this size. Must be a multiple of the stride.
+            **kwargs: Additional arguments.
+        """
+        pass
+
+
+class YoloResult:
+    """Helper class to store detection results from ONNX model."""
+
+    def __init__(self, boxes, names):
+        self.boxes = [YoloBox(data=d) for d in boxes]
+        self.boxes.sort(key=lambda x: x.conf, reverse=True)
+        self.names = names
+
+
+class YoloBox:
+    """Helper class to store detection results from ONNX model."""
+
+    def __init__(self, data):
+        self.xyxy = data[:4]
+        self.conf = data[-2]
+        self.cls = data[-1]
+
+
+class OnnxModel(DocLayoutModel):
+    def __init__(self, model_path: str):
+        self.model_path = model_path
+
+        model = onnx.load(model_path)
+        metadata = {d.key: d.value for d in model.metadata_props}
+        self._stride = ast.literal_eval(metadata["stride"])
+        self._names = ast.literal_eval(metadata["names"])
+
+        self.model = onnxruntime.InferenceSession(model.SerializeToString())
+
+    @staticmethod
+    def from_pretrained():
+        # v2.3.36 (issue #35): 先用安装包自带的模型 assets/doclayout_yolo.onnx（与 BabelDOC
+        # 缓存要的是同一个文件，SHA3 一致）。之前只认 ~/.cache/babeldoc 缓存、没有就联网下载，
+        # 国内网络下载失败时界面吞掉异常、不带版面检测照样翻译 —— 页眉页脚被翻、左右栏拼成
+        # 一大段、译文压到图上。自带模型找不到时才走原来的缓存/下载。
+        bundled = _bundled_model_path()
+        if bundled:
+            return OnnxModel(bundled)
+        try:
+            pth = get_doclayout_onnx_model_path()
+        except SystemExit as e:  # BabelDOC 测速/下载失败时直接 exit(1)，不能让它杀掉翻译线程
+            raise RuntimeError("版面检测模型不在本机，联网下载也失败了") from e
+        return OnnxModel(pth)
+
+    @property
+    def stride(self):
+        return self._stride
+
+    def resize_and_pad_image(self, image, new_shape):
+        """
+        Resize and pad the image to the specified size, ensuring dimensions are multiples of stride.
+
+        Parameters:
+        - image: Input image
+        - new_shape: Target size (integer or (height, width) tuple)
+        - stride: Padding alignment stride, default 32
+
+        Returns:
+        - Processed image
+        """
+        if isinstance(new_shape, int):
+            new_shape = (new_shape, new_shape)
+
+        h, w = image.shape[:2]
+        new_h, new_w = new_shape
+
+        # Calculate scaling ratio
+        r = min(new_h / h, new_w / w)
+        resized_h, resized_w = int(round(h * r)), int(round(w * r))
+
+        # Resize image
+        image = cv2.resize(
+            image, (resized_w, resized_h), interpolation=cv2.INTER_LINEAR
+        )
+
+        # Calculate padding size and align to stride multiple
+        pad_w = (new_w - resized_w) % self.stride
+        pad_h = (new_h - resized_h) % self.stride
+        top, bottom = pad_h // 2, pad_h - pad_h // 2
+        left, right = pad_w // 2, pad_w - pad_w // 2
+
+        # Add padding
+        image = cv2.copyMakeBorder(
+            image, top, bottom, left, right, cv2.BORDER_CONSTANT, value=(114, 114, 114)
+        )
+
+        return image
+
+    def scale_boxes(self, img1_shape, boxes, img0_shape):
+        """
+        Rescales bounding boxes (in the format of xyxy by default) from the shape of the image they were originally
+        specified in (img1_shape) to the shape of a different image (img0_shape).
+
+        Args:
+            img1_shape (tuple): The shape of the image that the bounding boxes are for,
+                in the format of (height, width).
+            boxes (torch.Tensor): the bounding boxes of the objects in the image, in the format of (x1, y1, x2, y2)
+            img0_shape (tuple): the shape of the target image, in the format of (height, width).
+
+        Returns:
+            boxes (torch.Tensor): The scaled bounding boxes, in the format of (x1, y1, x2, y2)
+        """
+
+        # Calculate scaling ratio
+        gain = min(img1_shape[0] / img0_shape[0], img1_shape[1] / img0_shape[1])
+
+        # Calculate padding size
+        pad_x = round((img1_shape[1] - img0_shape[1] * gain) / 2 - 0.1)
+        pad_y = round((img1_shape[0] - img0_shape[0] * gain) / 2 - 0.1)
+
+        # Remove padding and scale boxes
+        boxes[..., :4] = (boxes[..., :4] - [pad_x, pad_y, pad_x, pad_y]) / gain
+        return boxes
+
+    def predict(self, image, imgsz=1024, **kwargs):
+        # v2.3.8: imgsz 只控制这里内部的推理分辨率(resize_and_pad_image 会自己 resize,
+        # 输出框坐标经 scale_boxes() 换算回调用方传入的原始 image 尺寸, 不影响调用方那边的
+        # 点↔像素坐标映射)。调用方对矮/小页面(如附录里嵌的小图表)算出来的 imgsz 可能远小于
+        # 模型原生训练尺寸(该 onnx 模型文件名标注 imgsz1024), 导致 YOLO 候选框不足 300 个,
+        # 触发 ONNX 里写死的 TopK(k=300) 报错("k argument [300] should not be greater than
+        # specified axis dim value")。这里兜底锁下限, 不管调用方传多小都不会低于模型原生尺寸;
+        # 调用方已经算出的正常/大页面 imgsz(本来就 ≥1024)不受影响。
+        imgsz = max(1024, imgsz)
+        # Preprocess input image
+        orig_h, orig_w = image.shape[:2]
+        pix = self.resize_and_pad_image(image, new_shape=imgsz)
+        pix = np.transpose(pix, (2, 0, 1))  # CHW
+        pix = np.expand_dims(pix, axis=0)  # BCHW
+        pix = pix.astype(np.float32) / 255.0  # Normalize to [0, 1]
+        new_h, new_w = pix.shape[2:]
+
+        # Run inference
+        preds = self.model.run(None, {"images": pix})[0]
+
+        # Postprocess predictions
+        preds = preds[preds[..., 4] > 0.25]
+        preds[..., :4] = self.scale_boxes(
+            (new_h, new_w), preds[..., :4], (orig_h, orig_w)
+        )
+        return [YoloResult(boxes=preds, names=self._names)]
+
+
+class ModelInstance:
+    value: OnnxModel = None
