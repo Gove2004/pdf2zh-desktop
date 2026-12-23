@@ -1,15 +1,16 @@
-# pdf2zh 依赖清单（不锁版本，跨 Windows / macOS / Linux 通用）。
-# 启动脚本 start.bat / start.sh 首次运行会自动创建 .venv 并安装本文件；
-# 手工安装：pip install -r requirements.txt
-# 注意：本地补丁版 pdf2zh 不在本清单中，由仓库 vendor/pdf2zh 提供，
-# 安装后由 scripts/sync_vendor.py 同步进虚拟环境。
+# pdf2zh dependencies (unpinned, shared by Windows / macOS / Linux).
+# start.bat / start.sh create .venv and run: pip install -r requirements.txt
+# Manual install: pip install -r requirements.txt
+# NOTE: the locally patched pdf2zh is NOT listed here; it lives in vendor/pdf2zh
+# and is copied into the venv by scripts/sync_vendor.py after installation.
+# Keep this file pure ASCII: pip reads it with the system locale on Windows.
 
-# PDF 解析与生成
+# PDF parsing and generation
 PyMuPDF
 pikepdf
 pdfminer.six
 
-# 版面分析模型 / OCR
+# Layout analysis / OCR
 onnx
 onnxruntime
 rapidocr-onnxruntime
@@ -17,11 +18,11 @@ huggingface-hub
 opencv-python-headless
 numpy
 
-# 翻译服务：AI（OpenAI 兼容接口，任意兼容网关）与网页版（Bing / Google）
+# Translation services: AI (OpenAI-compatible endpoints) and web (Bing / Google)
 openai
 requests
 
-# 通用
+# General
 tenacity
 tqdm
 peewee
