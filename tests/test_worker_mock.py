@@ -18,18 +18,15 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 _TMP = Path(tempfile.mkdtemp(prefix="pdf2zh_worker_tests_"))
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["PDF2ZH_CONFIG_FILE"] = str(_TMP / "app.json")
 os.environ["PDF2ZH_DATA_DIR"] = str(_TMP / "data")
 os.environ["PDF2ZH_CACHE_DIR"] = str(_TMP / "cache")
 os.environ["PDF2ZH_CONFIG_DIR"] = str(_TMP / "corecfg")
 os.environ["PDF2ZH_SKIP_ACL"] = "1"
 
-from PyQt5.QtCore import QCoreApplication  # noqa: E402
-
 import ui.translate_worker as tw  # noqa: E402
-from ui.translate_worker import TranslateWorker, translate_one  # noqa: E402
-from ui.services import TestConnWorker  # noqa: E402
+from ui.translate_worker import friendly_error, translate_one  # noqa: E402
+from ui.services import test_connection  # noqa: E402
 
 
 class FakeTranslator:
@@ -204,48 +201,28 @@ class TranslateOneTests(unittest.TestCase):
             self.assertIn("大部分段落翻译失败", str(ctx.exception))
 
 
-class TranslateWorkerTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.app = QCoreApplication.instance() or QCoreApplication([])
+class FriendlyErrorTests(unittest.TestCase):
+    def test_runtime_error_passthrough(self):
+        self.assertEqual(friendly_error(RuntimeError("可读错误")), "可读错误")
+        self.assertEqual(friendly_error(ValueError("x")), "ValueError: x")
 
-    def test_cancel_event(self):
-        w = TranslateWorker({})
-        self.assertFalse(w._is_cancelled())
-        w.cancel()
-        self.assertTrue(w._is_cancelled())
+    def test_cancel_and_net_abort(self):
+        self.assertEqual(friendly_error(asyncio.CancelledError()), "已取消")
+        ns = _fake_state(aborted=True, abort_reason="403 禁止访问")
+        self.assertEqual(friendly_error(asyncio.CancelledError(), ns), "403 禁止访问")
+        self.assertEqual(friendly_error(RuntimeError("x"), ns), "403 禁止访问")
 
-    def test_canceled_signal_not_error(self):
-        w = TranslateWorker({})
-        got = {"canceled": 0, "error": []}
-        w.canceled.connect(lambda: got.__setitem__("canceled", got["canceled"] + 1))
-        w.error.connect(lambda m: got["error"].append(m))
-        with patch.object(tw, "translate_one", side_effect=asyncio.CancelledError):
-            w.start()
-            self.assertTrue(w.wait(3000))
-        self.app.processEvents()
-        self.assertEqual(got["canceled"], 1)
-        self.assertEqual(got["error"], [])
+    def test_layout_model_error_passthrough(self):
+        err = tw.LayoutModelError("模型坏了")
+        self.assertEqual(friendly_error(err), "模型坏了")
 
-    def test_error_signal_readable_message(self):
-        w = TranslateWorker({})
-        got = {"canceled": 0, "error": []}
-        w.canceled.connect(lambda: got.__setitem__("canceled", got["canceled"] + 1))
-        w.error.connect(lambda m: got["error"].append(m))
-        with patch.object(tw, "translate_one", side_effect=RuntimeError("可读错误")):
-            w.start()
-            self.assertTrue(w.wait(3000))
-        self.app.processEvents()
-        self.assertEqual(got["canceled"], 0)
-        self.assertEqual(got["error"], ["可读错误"])
 
-    def test_raise_for_net(self):
-        w = TranslateWorker({})
-        self.assertEqual(tw._raise_for_net(w, RuntimeError("abc")), "abc")
-        w._net_state = _fake_state(aborted=True, abort_reason="403 禁止访问")
-        self.assertEqual(tw._raise_for_net(w, RuntimeError("x")), "403 禁止访问")
+class ConnectionTest(unittest.TestCase):
+    def _envs(self):
+        return {"OPENAILIKED_BASE_URL": "http://127.0.0.1:9/v1",
+                "OPENAILIKED_API_KEY": "sk-test", "OPENAILIKED_MODEL": "m"}
 
-    def test_connection_test_worker_calls_do_translate(self):
+    def test_ok(self):
         class OKTranslator:
             def __init__(self, **kwargs):
                 self.kwargs = kwargs
@@ -254,15 +231,12 @@ class TranslateWorkerTests(unittest.TestCase):
                 assert text == "hello"
                 return "你好"
 
-        got = []
-        w = TestConnWorker(OKTranslator, {})
-        w.done.connect(lambda ok, msg: got.append((ok, msg)))
-        w.start()
-        self.assertTrue(w.wait(3000))
-        self.app.processEvents()
-        self.assertEqual(got[0][0], True)
-        self.assertIn("你好", got[0][1])
+        with patch("pdf2zh.net_policy._patch_openai"), patch("pdf2zh.net_policy._patch_requests"):
+            ok, msg = test_connection(OKTranslator, self._envs())
+        self.assertTrue(ok)
+        self.assertIn("你好", msg)
 
+    def test_failure(self):
         class BadTranslator:
             def __init__(self, **kwargs):
                 pass
@@ -270,13 +244,10 @@ class TranslateWorkerTests(unittest.TestCase):
             def do_translate(self, text):
                 raise RuntimeError("连接被拒绝")
 
-        got2 = []
-        w2 = TestConnWorker(BadTranslator, {})
-        w2.done.connect(lambda ok, msg: got2.append((ok, msg)))
-        w2.start()
-        self.assertTrue(w2.wait(3000))
-        self.app.processEvents()
-        self.assertEqual(got2[0][0], False)
+        with patch("pdf2zh.net_policy._patch_openai"), patch("pdf2zh.net_policy._patch_requests"):
+            ok, msg = test_connection(BadTranslator, self._envs())
+        self.assertFalse(ok)
+        self.assertTrue(msg)
 
 
 def tearDownModule():

@@ -1,9 +1,8 @@
 # -*- coding: utf-8 -*-
 """项目资源、可写目录与用户的统一路径解析（仅依赖标准库）。
 
-Windows 便携安装：安装目录可写时继续沿用 logs/、pdf2zh_files/；
-安装目录只读（如 Program Files、只读介质）时自动回退到 %LOCALAPPDATA%\\pdf2zh。
-macOS：可写数据统一放到 ~/Library/Application Support/pdf2zh，避免写 .app 包体与依赖 CWD。
+网页版在项目目录运行时沿用项目下的 logs/、pdf2zh_files/；
+项目目录只读时（或 macOS）回退到用户数据目录，避免依赖 CWD。
 """
 from __future__ import annotations
 

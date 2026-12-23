@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
 """翻译流水线 —— 全项目唯一一份。
 
-界面层（ui/pages/translate_page.py）只负责收集参数，具体流程都在这里：
+界面层（ui/server.py）只负责收集参数，具体流程都在这里：
 
-    源文件修复/复制 → 版面模型(worker 线程内按需加载) → 网络策略
+    源文件修复/复制 → 版面模型(工作线程内按需加载) → 网络策略
     → 自动术语提取 → [OCR 扫描件管线 | 普通流水线(可分块)]
     → 目录页排版还原 → 页码范围裁剪
 
 对外提供：
-    TranslateWorker       单文件翻译线程
+    translate_one         单文件翻译入口（同步执行，由调用方放在后台线程里）
+    friendly_error        把异常翻译成用户能看懂的错误信息
     get_translator_class  按类名取翻译器
     parse_page_range      解析 "1-5, 8" 这样的页码范围
 """
@@ -17,13 +18,10 @@ import logging
 import os
 import re
 import shutil
-import threading
 import time
-import traceback
 from pathlib import Path
 
 import fitz  # PyMuPDF
-from PyQt5.QtCore import QThread, pyqtSignal
 
 import app_paths
 
@@ -47,9 +45,10 @@ def _layout_model_error(e):
     return LayoutModelError(
         f"AI 版面检测模型没有加载成功（{e}）。\n"
         "没有它，译文会出现左右两栏拼成一段、文字压到图表上、页眉页脚也被翻译等问题，所以本次没有翻译。\n"
-        "解决办法：① 双击安装目录里的 VC_redist.x64.exe，安装（或选「修复」）Microsoft VC++ 运行库，"
-        "重启电脑后再打开软件；② 把安装包完整重新解压一遍（确认 assets 文件夹里有 doclayout_yolo.onnx）。\n"
-        "如果仍然不行，请把安装目录 logs 文件夹里最新的 startup 日志发到 GitHub issue，我们来看。")
+        "解决办法：① 在 Windows 上安装（或修复）Microsoft Visual C++ 2015-2022 运行库后重新运行启动脚本；"
+        "② 确认项目 assets 文件夹里有 doclayout_yolo.onnx（完整解压/克隆仓库）；"
+        "③ 删除项目下的 .venv 目录后重新运行 start.bat / start.sh，让脚本重新安装依赖。\n"
+        "如果仍然不行，请把 logs 文件夹里最新的日志发到 GitHub issue，我们来看。")
 
 
 def get_translator_class(name: str):
@@ -359,11 +358,12 @@ def translate_one(params: dict, emit, cancelled, net_state_cb=None) -> dict:
         emit(100, "翻译完成")
     return {"mono": str(file_mono)}
 
-def _raise_for_net(worker, e):
-    """把异常翻译成用户能看懂的错误信息（完整堆栈只写日志，不塞进弹窗）。"""
-    ns = getattr(worker, "_net_state", None)
+def friendly_error(e, net_state=None) -> str:
+    """把异常翻译成用户能看懂的错误信息（完整堆栈只写日志，不塞进界面弹窗）。"""
     if isinstance(e, (asyncio.CancelledError, KeyboardInterrupt)):
-        return ns.abort_reason if (ns is not None and getattr(ns, "aborted", False)) else "已取消"
+        if net_state is not None and getattr(net_state, "aborted", False):
+            return net_state.abort_reason or "翻译服务返回永久性错误"
+        return "已取消"
     if isinstance(e, LayoutModelError):
         return str(e)
     try:
@@ -372,67 +372,9 @@ def _raise_for_net(worker, e):
             return str(e)
     except Exception:
         pass
-    if ns is not None and getattr(ns, "aborted", False):
-        return ns.abort_reason
+    if net_state is not None and getattr(net_state, "aborted", False):
+        return net_state.abort_reason or "翻译服务返回永久性错误"
     if isinstance(e, RuntimeError) and not os.environ.get("PDF2ZH_DEBUG_TRACEBACK"):
         return str(e)
     return f"{type(e).__name__}: {e}"
-
-
-class TranslateWorker(QThread):
-    """单文件翻译线程。"""
-
-    progress = pyqtSignal(int, str)     # 百分比, 描述
-    finished = pyqtSignal(dict)         # {"mono": 输出路径}
-    canceled = pyqtSignal()             # 用户主动取消（不是错误）
-    error = pyqtSignal(str)
-
-    def __init__(self, params: dict, parent=None):
-        super().__init__(parent)
-        self.setStackSize(WORKER_STACK_SIZE)
-        self.params = params
-        self.cancelled = False
-        self._cancel_event = threading.Event()
-        self._net_state = None
-
-    def cancel(self):
-        self._cancel_event.set()
-        self.cancelled = True
-
-    def _is_cancelled(self) -> bool:
-        return self._cancel_event.is_set() or self.cancelled
-
-    def _set_net_state(self, state):
-        self._net_state = state
-
-    def run(self):
-        try:
-            out = translate_one(
-                self.params, self.progress.emit, self._is_cancelled,
-                net_state_cb=self._set_net_state,
-            )
-            self.finished.emit(out)
-        except (asyncio.CancelledError, KeyboardInterrupt):
-            self._handle_cancel()
-        except SystemExit:
-            msg = "模型加载进程异常退出"
-            _log.error("翻译失败：%s\n%s", msg, traceback.format_exc())
-            self.error.emit(msg)
-        except BaseException as e:  # noqa: BLE001 - 线程里必须兜住所有异常
-            if isinstance(e, asyncio.CancelledError):
-                self._handle_cancel()
-                return
-            msg = _raise_for_net(self, e)
-            _log.error("翻译失败：%s", msg, exc_info=True)
-            self.error.emit(msg)
-
-    def _handle_cancel(self):
-        ns = self._net_state
-        if ns is not None and getattr(ns, "aborted", False):
-            reason = ns.abort_reason or "翻译服务返回永久性错误"
-            _log.error("翻译因永久性错误中止：%s", reason)
-            self.error.emit(reason)
-        else:
-            _log.info("用户取消翻译")
-            self.canceled.emit()
 

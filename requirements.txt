@@ -1,6 +1,7 @@
-# 由 core\site-packages 内 *.dist-info 生成的锁定清单（与发行包实际内容一致）。
-# 仅用于重建 Windows 运行环境：脚本见 scripts\build_env.ps1，顶层依赖见 requirements.in。
+# 网页版锁定依赖清单（Windows / Linux 通用，不含 PyQt）。
+# 启动脚本 start.bat / start.sh 首次运行会自动创建 .venv 并安装本文件；顶层依赖见 requirements.in。
 # 不要手改；要升级版本，改 requirements.in 后重新生成。
+
 
 aiofiles==24.1.0
 annotated-types==0.7.0
@@ -60,9 +61,6 @@ pydantic==2.12.5
 pydantic-core==2.41.5
 pygments==2.19.1
 pymupdf==1.26.7
-PyQt5==5.15.11
-PyQt5-Qt5==5.15.2
-pyqt5-sip==12.18.0
 python-dateutil==2.9.0.post0
 python-levenshtein==0.27.1
 python-multipart==0.0.20

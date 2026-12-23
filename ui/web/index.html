@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pdf2zh</title>
+<link rel="icon" href="/static/favicon.png">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ── 左栏：参数面板 ── -->
+  <aside id="leftPanel">
+    <div id="formScroll">
+      <div class="form-inner">
+
+        <!-- 翻译服务 -->
+        <div class="row">
+          <select id="serviceSelect" class="ctrl" aria-label="翻译服务"></select>
+          <button id="testBtn" class="btn" title="用「hello」试翻一次，检查配置是否可用">测试</button>
+        </div>
+        <div id="serviceHint" class="hint-text"></div>
+        <div id="apiPanel" class="api-panel"></div>
+
+        <!-- 语言 -->
+        <div class="row">
+          <select id="langFrom" class="ctrl" aria-label="源语言"></select>
+          <span class="arrow">→</span>
+          <select id="langTo" class="ctrl" aria-label="目标语言"></select>
+        </div>
+
+        <!-- 页面 -->
+        <div class="row">
+          <label class="hint-text" for="pageSelect">页面</label>
+          <select id="pageSelect" class="ctrl"></select>
+        </div>
+        <input id="customPages" class="ctrl" type="text" placeholder="例如 1-5, 8, 10-12" hidden>
+
+        <!-- 高级选项 -->
+        <div id="advGroup" class="group">
+          <label class="group-title"><input type="checkbox" id="advCheck">高级选项</label>
+          <div id="advBody" class="group-body" hidden>
+            <div class="row">
+              <label class="check"><input type="checkbox" id="autoOpen" checked>翻译完自动打开</label>
+              <span class="spacer"></span>
+              <label class="hint-text" for="threads">线程</label>
+              <input id="threads" class="num" type="number" min="1" max="16" value="4">
+            </div>
+            <label class="check"><input type="checkbox" id="skipFonts">跳过字体子集化</label>
+            <div class="row">
+              <label class="check"><input type="checkbox" id="ignoreCache">忽略缓存</label>
+              <span class="spacer"></span>
+              <button id="clearCacheBtn" class="link-btn" title="删除已缓存的译文段落">清空缓存</button>
+            </div>
+            <label class="check"><input type="checkbox" id="chunkEnabled">分块翻译（大文件推荐）</label>
+            <div class="row">
+              <label class="hint-text" for="chunkSize">每块</label>
+              <input id="chunkSize" class="num" type="number" min="5" max="200" value="50" disabled>
+              <label class="hint-text" for="chunkDelay">页，暂停</label>
+              <input id="chunkDelay" class="num" type="number" min="0" max="120" value="10" disabled>
+              <label class="hint-text">秒</label>
+            </div>
+            <label class="check"><input type="checkbox" id="scanMode">扫描版 PDF（覆盖底图原文）</label>
+            <label class="check"><input type="checkbox" id="ocrMode">OCR 识别（纯图片扫描件）</label>
+            <label class="check"><input type="checkbox" id="translateTables">翻译表格内容（专利/报告）</label>
+            <label class="check"><input type="checkbox" id="translateFigures">翻译图注文字</label>
+            <div class="row">
+              <label class="hint-text" for="vfont">公式字体</label>
+              <input id="vfont" class="ctrl" type="text" placeholder="正则，可留空">
+            </div>
+
+            <div class="field-head">
+              <span class="hint-text">提示词</span>
+              <span class="spacer"></span>
+              <button id="promptImportBtn" class="link-btn">导入</button>
+              <button id="promptExportBtn" class="link-btn">导出</button>
+            </div>
+            <textarea id="prompt" class="textarea" rows="3"
+              placeholder="自定义提示词（可留空）。变量：$lang_in $lang_out $text"></textarea>
+
+            <div class="field-head">
+              <span class="hint-text">术语库</span>
+              <label class="check inline"><input type="checkbox" id="autoGlossary"
+                title="翻译前先通读全文，自动整理术语对照表，让同一术语全文译法统一。&#10;仅对大模型服务有效。">自动提取术语</label>
+              <span class="spacer"></span>
+              <button id="glossaryImportBtn" class="link-btn">导入</button>
+              <button id="glossaryExportBtn" class="link-btn">导出</button>
+            </div>
+            <textarea id="glossary" class="textarea" rows="3"
+              placeholder="每行一条：原文=译文&#10;例如：Transformer=变换器"></textarea>
+          </div>
+        </div>
+        <input id="promptFileInput" type="file" accept=".txt,text/plain" hidden>
+        <input id="glossaryFileInput" type="file" accept=".txt,.csv,text/plain,text/csv" hidden>
+
+      </div>
+    </div>
+
+    <!-- 固定底部操作栏 -->
+    <div id="bottomBar">
+      <div class="row btn-row">
+        <button id="translateBtn" class="btn primary grow2">开始翻译</button>
+        <button id="previewFirstBtn" class="btn grow1" title="只翻译第一页，快速预览效果">预览首页</button>
+        <button id="cancelBtn" class="btn grow1" disabled>取消</button>
+      </div>
+      <div class="row status-row">
+        <span id="statusLabel" class="status-text">就绪</span>
+        <button id="themeBtn" class="link-btn" title="切换浅色 / 夜晚主题">夜晚</button>
+        <button id="quitBtn" class="link-btn" title="关闭本地服务并退出程序">退出</button>
+      </div>
+      <div id="progressTrack"><div id="progressBar"></div></div>
+      <div class="row out-row">
+        <button id="openOutputBtn" class="btn out-primary grow2" disabled title="用系统默认程序打开译文">打开译文</button>
+        <button id="openFolderBtn" class="btn grow1">输出文件夹</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ── 右栏：PDF 预览（唯一文件入口：拖入单个 PDF） ── -->
+  <main id="rightPanel">
+    <div class="preview-head"><span class="section-title">PDF 预览</span></div>
+    <div id="previewBody">
+      <div id="thumbList" hidden></div>
+      <div id="previewScroll">
+        <div id="previewPages"></div>
+        <div id="previewHint">把单个 PDF 拖到这里</div>
+      </div>
+    </div>
+    <div id="previewBar">
+      <button id="prevBtn" class="btn icon-btn" title="上一页">‹</button>
+      <input id="pageInput" class="page-input" type="text" value="1">
+      <span id="pageTotal" class="hint-text">/ 0</span>
+      <button id="nextBtn" class="btn icon-btn" title="下一页">›</button>
+      <span class="spacer"></span>
+      <button id="zoomOutBtn" class="btn icon-btn" title="缩小">−</button>
+      <span id="zoomLabel" class="zoom-label">100%</span>
+      <button id="zoomInBtn" class="btn icon-btn" title="放大">+</button>
+      <button id="fitBtn" class="btn" title="按宽度适应">适应</button>
+      <button id="thumbsBtn" class="btn" title="显示/隐藏缩略图">缩略图</button>
+      <button id="fullscreenBtn" class="btn">全屏</button>
+    </div>
+  </main>
+</div>
+
+<!-- 通用弹窗 -->
+<div id="dialogMask" hidden>
+  <div id="dialogBox" role="dialog" aria-modal="true">
+    <div id="dialogTitle"></div>
+    <div id="dialogMsg"></div>
+    <div id="dialogActions"><button id="dialogOk" class="btn primary">确定</button></div>
+  </div>
+</div>
+
+<div id="dropMask" hidden>松开鼠标载入 PDF</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

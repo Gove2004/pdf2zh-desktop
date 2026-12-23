@@ -1,15 +1,7 @@
-# 运行时与本地产物（macOS 构建由 GitHub Actions 重新 pip 安装依赖，不需要提交 Windows 的 core/）
-core/
+# pdf2zh 本地网页服务产物（启动脚本 start.bat / start.sh 创建 .venv，运行时产生日志、输出与上传临时文件）
 logs/
 cache/
 pdf2zh_files/
-dist/
-build/
 .venv*/
-*.dmg
 *.pyc
 __pycache__/
-pdf2zh.exe
-VC_redist.x64.exe
-diagnostic_report_*.txt
-config/app.json
