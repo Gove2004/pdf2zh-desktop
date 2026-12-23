@@ -10,7 +10,7 @@
 
 1. 把项目目录放到任意位置（不要放在只读目录里）。
 2. Windows 双击 `start.bat`；macOS / Linux 在终端运行 `./start.sh`。
-3. 首次启动会自动在项目同目录创建 `.venv`、安装 `requirements.txt`（macOS 为 `requirements-macos.txt`）里的依赖、同步 `vendor/pdf2zh`，然后启动本地服务并打开浏览器访问 `http://127.0.0.1:11224/`。
+3. 首次启动会自动在项目同目录创建 `.venv`、安装 `requirements.txt` 里的依赖、同步 `vendor/pdf2zh`，然后启动本地服务并打开浏览器访问 `http://127.0.0.1:11224/`。
 4. 服务在前台运行，终端窗口不要关闭；按 `Ctrl+C` 或界面左栏底部「退出」可关闭服务。
 
 也可以直接让 Agent 帮忙安装：把项目目录发给 Agent，让它确认 Python 版本后运行 `start.bat` / `start.sh` 并处理报错。
@@ -30,7 +30,7 @@ macOS / Linux：
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt   # macOS 用 requirements-macos.txt
+.venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python scripts/sync_vendor.py
 .venv/bin/python -m ui.app
 ```
@@ -79,7 +79,7 @@ Windows 下也可以把单个 PDF 路径作为参数传给 `start.bat` 或 `pyth
 
 ## 开发者：依赖与本地补丁
 
-- `requirements.in`：顶层依赖（不含 PyQt）；`requirements.txt` / `requirements-macos.txt`：锁定版本。启动脚本通过 `.venv/.deps-ok` 判断是否已安装依赖，修改依赖后删除 `.venv` 重新启动即可。
+- `requirements.txt`：唯一的依赖清单，只列顶层直接依赖、不锁版本，Windows / macOS / Linux 共用；间接依赖由 pip 自动解析。启动脚本通过 `.venv/.deps-ok` 判断是否已安装依赖，修改 `requirements.txt` 后删除 `.venv` 重新启动即可。
 - 本地补丁版 `pdf2zh` 不在 requirements 中，以仓库 `vendor/pdf2zh` 为准；启动脚本每次运行都会调用 `scripts/sync_vendor.py` 同步到 `.venv` 的 site-packages 并做 import 冒烟。修改清单与升级方法见 `vendor/README.md`。
 - 离线测试（用 `.venv` 里的 Python 运行，不需要联网）：
 

@@ -14,7 +14,7 @@ Requires **Python 3.10+** (3.12 recommended; on Windows use the python.org insta
 The scripts run in the foreground. On first launch they:
 
 1. create a `.venv` virtual environment in the project directory;
-2. install dependencies with `requirements.txt` (`requirements-macos.txt` on macOS) and write the `.venv/.deps-ok` marker;
+2. install dependencies with `requirements.txt` and write the `.venv/.deps-ok` marker;
 3. run `scripts/sync_vendor.py` to copy `vendor/pdf2zh` into the venv's site-packages;
 4. start `python -m ui.app`, which listens on `http://127.0.0.1:11224/` and opens the default browser.
 
@@ -72,8 +72,7 @@ User settings live in `%USERPROFILE%\pdf2zh_gui_config.json` (`~/pdf2zh_gui_conf
 pdf2zh-desktop/
 ├─ start.bat / start.sh                   foreground launchers (create .venv, install deps, sync vendor, start server)
 ├─ app_paths.py                           resource / writable / output / log / config path resolution
-├─ requirements.in                        top-level dependencies (unpinned, no PyQt)
-├─ requirements.txt / requirements-macos.txt  pinned dependency lists
+├─ requirements.txt                       the single dependency list (direct top-level deps, unpinned, cross-platform)
 ├─ ui/
 │  ├─ app.py                              entry: logging, single instance, browser open, foreground serve
 │  ├─ server.py                           local HTTP server (127.0.0.1:11224) and API
@@ -105,7 +104,7 @@ pdf2zh-desktop/
 ```
 
 - Edit the patched library under `vendor/pdf2zh`, then run `scripts/sync_vendor.py` with the venv Python (the start scripts also sync on every launch). See `vendor/README.md` for the change list and upgrade notes.
-- Dependencies: edit `requirements.in`, regenerate the pinned files, delete `.venv` and rerun the start script.
+- Dependencies: edit `requirements.txt` directly, delete `.venv` and rerun the start script.
 - Bump the version only in `ui/version.py`.
 - Earlier releases shipped a PyQt desktop UI and exe / dmg packaging; those build scripts, `.github` workflows, launchers and PyQt dependencies were removed in the 3.0 web refactor.
 

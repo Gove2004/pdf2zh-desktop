@@ -1,6 +1,6 @@
 # 第三方组件与许可证说明
 
-本项目根目录的 `LICENSE` 为 GNU Affero General Public License v3.0（AGPL-3.0）。项目在运行时通过 `requirements.txt` / `requirements-macos.txt` 安装下列第三方 Python 包，完整许可证文本随各组件在虚拟环境 `.venv` 的 `site-packages/<包名>.dist-info/licenses/` 中提供。
+本项目根目录的 `LICENSE` 为 GNU Affero General Public License v3.0（AGPL-3.0）。项目在运行时通过 `requirements.txt` 安装下列第三方 Python 包（以及它们自动解析出的间接依赖），完整许可证文本随各组件在虚拟环境 `.venv` 的 `site-packages/<包名>.dist-info/licenses/` 中提供。
 
 | 组件 | 版本 | 许可证 | 说明 |
 | --- | --- | --- | --- |
@@ -20,7 +20,7 @@
 | shapely | 2.1.0 | BSD-3-Clause | 几何计算 |
 | tenacity | 9.1.2 | Apache-2.0 | 重试工具（转换器仍使用；翻译器已移除内层重试） |
 
-其余间接依赖的版本与许可证见 `requirements.txt`、`requirements-macos.txt` 及虚拟环境中的 `*.dist-info/METADATA`。网页界面只使用 Python 标准库 `http.server` 与浏览器原生 HTML/CSS/JS，不依赖 PyQt 或其他 GUI 框架。
+其余间接依赖的版本与许可证见虚拟环境中的 `*.dist-info/METADATA`（具体版本随 `requirements.txt` 的安装结果而定）。网页界面只使用 Python 标准库 `http.server` 与浏览器原生 HTML/CSS/JS，不依赖 PyQt 或其他 GUI 框架。
 
 ## 分发合规提示
 

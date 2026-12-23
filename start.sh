@@ -18,12 +18,8 @@ fi
 VPY=".venv/bin/python"
 
 if [ ! -f ".venv/.deps-ok" ]; then
-  REQ="requirements.txt"
-  if [ "$(uname -s)" = "Darwin" ]; then
-    REQ="requirements-macos.txt"
-  fi
-  echo "[pdf2zh] 首次运行，正在安装依赖（$REQ）..."
-  "$VPY" -m pip install -r "$REQ"
+  echo "[pdf2zh] 首次运行，正在安装依赖（requirements.txt）..."
+  "$VPY" -m pip install -r requirements.txt
   touch ".venv/.deps-ok"
 fi
 

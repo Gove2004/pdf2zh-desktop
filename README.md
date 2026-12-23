@@ -14,7 +14,7 @@
 脚本在前台运行，首次启动会：
 
 1. 在项目同目录创建 `.venv` 虚拟环境（已存在则复用）；
-2. 首次运行时用 `requirements.txt`（macOS 用 `requirements-macos.txt`）安装依赖，装完写入 `.venv/.deps-ok` 标记；
+2. 首次运行时用 `requirements.txt` 安装依赖，装完写入 `.venv/.deps-ok` 标记；
 3. 调用 `scripts/sync_vendor.py` 把 `vendor/pdf2zh` 同步进虚拟环境的 site-packages；
 4. 启动 `python -m ui.app`，监听 `http://127.0.0.1:11224/` 并自动用默认浏览器打开。
 
@@ -72,8 +72,7 @@
 pdf2zh-desktop/
 ├─ start.bat / start.sh                   前台启动脚本（创建 .venv、装依赖、同步 vendor、启动服务）
 ├─ app_paths.py                           统一的资源/可写目录/输出/日志/配置路径解析
-├─ requirements.in                        顶层依赖（不锁版本，不含 PyQt）
-├─ requirements.txt / requirements-macos.txt  锁定依赖清单
+├─ requirements.txt                       唯一依赖清单（顶层直接依赖，不锁版本，跨平台）
 ├─ ui/
 │  ├─ app.py                              入口：日志、单实例、打开浏览器、前台运行
 │  ├─ server.py                           本地 HTTP 服务（127.0.0.1:11224）与 API
@@ -105,7 +104,7 @@ pdf2zh-desktop/
 ```
 
 - 修改本地补丁版 pdf2zh 时先改 `vendor/pdf2zh`，再运行 `.venv` 里的 `scripts/sync_vendor.py` 同步（启动脚本每次也会自动同步）。修改清单与升级方法见 `vendor/README.md`。
-- 调整依赖：改 `requirements.in` 后重新生成 `requirements.txt` / `requirements-macos.txt`，删除 `.venv` 再运行启动脚本。
+- 调整依赖：直接改 `requirements.txt`，删除 `.venv` 再运行启动脚本。
 - 改版本号只需改 `ui/version.py`。
 - 早期版本曾提供桌面版与 exe / dmg 打包，相关构建脚本、`.github` 工作流、启动器与 PyQt 依赖已在 3.0 网页版重构中移除。
 

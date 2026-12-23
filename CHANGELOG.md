@@ -8,11 +8,8 @@
 
 - 删除 PyQt 桌面界面（`ui/main_window.py`、`ui/theme.py`、`ui/pages/`）、启动器 `_launcher.py` / `pdf2zh.vbs` / `pdf2zh.bat`、`pdf2zh.exe`、`VC_redist.x64.exe`、图标文件与安装/卸载/诊断脚本。
 - 删除 `.github/` 工作流、`pdf2zh.spec`、`config/app.json`、`scripts/` 下全部打包/构建/校验脚本与 `diag_summary.py`，以及内嵌运行时 `core/`（含 PyQt5 库）。
-- `requirements.in` / `requirements.txt` / `requirements-macos.txt` 去除 PyQt5、PyQt5-Qt5、pyqt5-sip。
-
-### 新增与改造
-
-- 启动方式改为前台脚本 `start.bat` / `start.sh`：检测系统 Python 3.10+（建议 3.12），在项目同目录自动创建 `.venv`，首次运行按 `requirements.txt`（macOS 用 `requirements-macos.txt`）安装依赖并写入 `.venv/.deps-ok`，每次启动调用 `scripts/sync_vendor.py` 同步 `vendor/pdf2zh`；默认用户已安装 Python，也可让 Agent 代装。
+- 依赖清单合并为唯一的 `requirements.txt`（只保留顶层直接依赖、不锁版本，跨平台通用）；删除 `requirements.in` 与 `requirements-macos.txt`，此前冻结清单中的 PyQt5、PyQt5-Qt5、pyqt5-sip 随之移除。
+- 启动方式改为前台脚本 `start.bat` / `start.sh`：检测系统 Python 3.10+（建议 3.12），在项目同目录自动创建 `.venv`，首次运行按 `requirements.txt` 安装依赖并写入 `.venv/.deps-ok`，每次启动调用 `scripts/sync_vendor.py` 同步 `vendor/pdf2zh`；默认用户已安装 Python，也可让 Agent 代装。
 - 新增 `ui/server.py`：`127.0.0.1:11224` 本地 HTTP 服务与 JSON API（`/api/ping`、`/api/meta`、`/api/config`、`/api/job`、`/api/upload`、`/api/file/<id>/preview|thumb`、`/api/download/<token>`、`/api/open/<token>`、`/api/open-folder`、`/api/translate`、`/api/cancel`、`/api/test`、`/api/clear-cache`、`/api/quit` 等）；只允许单个 PDF（新上传替换旧文件并删除旧临时文件）；翻译任务在后台线程运行 `translate_one`；保留参数校验（加密/损坏 PDF、自定义页码、语言、AI 三项必填、公式字体正则、提示词模板、线程/分块范围钳制）。
 - 重写 `ui/app.py`：前台运行、控制台与轮转日志 `logs/app.log`、未捕获异常记录、单实例（端口被本程序占用时把 PDF 转发给已有实例并打开浏览器标签）、自动打开默认浏览器。
 - `ui/translate_worker.py` 去除 PyQt 依赖：删除 `TranslateWorker`，保留 `translate_one`，新增 `friendly_error(e, net_state)`；`ui/services.py` 改为纯标准库并新增同步 `test_connection()`。
